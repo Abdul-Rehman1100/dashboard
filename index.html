@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090d16">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.worldbank.org https://countriesnow.space https://api.frankfurter.dev https://api.coingecko.com https://api.bigdatacloud.net https://open.er-api.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <meta name="theme-color" content="#0b090a">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.worldbank.org https://countriesnow.space https://api.frankfurter.dev https://api.coingecko.com https://api.bigdatacloud.net https://open.er-api.com https://raw.githubusercontent.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
   <title>Global economic pulse — Fieldnotes</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
@@ -132,12 +132,34 @@
         </header>
         <div class="geo-layout">
           <div class="globe-stage">
-            <div class="globe" aria-hidden="true">
-              <span class="globe-lat globe-lat-one"></span><span class="globe-lat globe-lat-two"></span>
-              <span class="globe-long globe-long-one"></span><span class="globe-long globe-long-two"></span>
-              <span class="globe-point" id="globe-point"></span>
+            <div class="globe-frame">
+              <svg class="globe" id="world-globe" viewBox="0 0 360 360" role="group" aria-label="Interactive world globe. Drag to rotate; choose a country to update the dashboard.">
+                <title>Interactive world globe</title>
+                <desc>Country borders are selectable. Drag the globe to rotate it, or use the country search above.</desc>
+                <defs>
+                  <clipPath id="globe-clip"><circle cx="180" cy="180" r="164"></circle></clipPath>
+                  <radialGradient id="globe-ocean" cx="34%" cy="28%" r="80%">
+                    <stop class="globe-ocean-light" offset="0%"></stop>
+                    <stop class="globe-ocean-mid" offset="56%"></stop>
+                    <stop class="globe-ocean-deep" offset="100%"></stop>
+                  </radialGradient>
+                </defs>
+                <circle class="globe-sphere" cx="180" cy="180" r="164" fill="url(#globe-ocean)"></circle>
+                <g id="globe-grid" class="globe-grid" clip-path="url(#globe-clip)" aria-hidden="true"></g>
+                <g id="globe-countries" class="globe-countries" clip-path="url(#globe-clip)"></g>
+                <circle id="globe-marker-halo" class="globe-marker-halo" cx="180" cy="180" r="8" hidden aria-hidden="true"></circle>
+                <circle id="globe-marker" class="globe-marker" cx="180" cy="180" r="3.5" hidden aria-hidden="true"></circle>
+                <circle class="globe-rim" cx="180" cy="180" r="164" fill="none" aria-hidden="true"></circle>
+              </svg>
             </div>
-            <span class="globe-coordinate" id="globe-caption">GLOBAL POSITION</span>
+            <div class="globe-actions">
+              <span class="globe-hint">DRAG TO ROTATE · SELECT A COUNTRY</span>
+              <button id="globe-reset" class="text-button globe-reset" type="button">Re-center</button>
+            </div>
+            <div class="globe-meta">
+              <span class="globe-coordinate" id="globe-caption" aria-live="polite">LOADING WORLD MAP</span>
+              <span class="globe-count" id="globe-count">— COUNTRIES</span>
+            </div>
           </div>
           <div class="geo-data">
             <div><small>WORLD BANK REGION</small><strong id="geo-region">—</strong></div>

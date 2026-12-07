@@ -5,6 +5,7 @@ const API = {
   worldBankCountries: 'https://api.worldbank.org/v2/country?format=json&per_page=300',
   exchangeRates: 'https://open.er-api.com/v6/latest/USD',
   crypto: 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin%2Cethereum%2Ctether&price_change_percentage=24h&sparkline=true',
+  globe: 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson',
 };
 
 const SERVICES = [
@@ -14,6 +15,7 @@ const SERVICES = [
   { key: 'frankfurter', label: 'Frankfurter · ECB rates', host: 'api.frankfurter.dev', policy: '6h local cache · daily history' },
   { key: 'coingecko', label: 'CoinGecko Markets', host: 'api.coingecko.com', policy: '3m local cache · fair use' },
   { key: 'geocode', label: 'BigDataCloud Geocoding', host: 'api.bigdatacloud.net', policy: '24h local cache · geocode' },
+  { key: 'worldmap', label: 'Natural Earth boundaries', host: 'raw.githubusercontent.com', policy: 'Public GeoJSON · browser cache' },
 ];
 
 const FALLBACK_COUNTRIES = [
@@ -55,6 +57,11 @@ const apiHealth = new Map(SERVICES.map((service) => [service.key, {
 const state = {
   countries: [],
   selected: null,
+  globeFeatures: [],
+  globeCenterLon: 0,
+  globeCenterLat: 0,
+  globeDrag: null,
+  globeSuppressClick: false,
   compareCountry: null,
   compareEnabled: false,
   rangeDays: 30,
@@ -79,7 +86,8 @@ const dom = Object.fromEntries([
   'bitcoin-value', 'bitcoin-delta', 'bitcoin-foot', 'bitcoin-sparkline',
   'currency-chart-title', 'chart-current', 'chart-change', 'chart-unit-label',
   'chart-legend', 'fx-chart', 'chart-start', 'chart-end', 'chart-note', 'range-select',
-  'compare-mode', 'compare-country', 'globe-point', 'globe-caption', 'geo-region', 'income-level',
+  'compare-mode', 'compare-country', 'world-globe', 'globe-grid', 'globe-countries', 'globe-marker',
+  'globe-marker-halo', 'globe-reset', 'globe-caption', 'globe-count', 'geo-region', 'income-level',
   'land-area', 'coordinates', 'geo-locality', 'market-currency', 'asset-list', 'market-updated',
   'insight-status', 'insight-copy', 'insight-mark', 'insight-body', 'ticker-toggle', 'event-feed', 'feed-country', 'feed-updated',
   'health-drawer', 'health-dot', 'health-count', 'health-list',
@@ -217,6 +225,264 @@ function svgEl(tag, attrs = {}, text) {
   return node;
 }
 
+const GLOBE_CENTER = 180;
+const GLOBE_RADIUS = 164;
+const DEG_TO_RAD = Math.PI / 180;
+
+function normalizedLongitude(longitude) {
+  return ((longitude + 180) % 360 + 360) % 360 - 180;
+}
+
+function projectGlobePoint(coordinate) {
+  const longitude = (coordinate[0] - state.globeCenterLon) * DEG_TO_RAD;
+  const latitude = coordinate[1] * DEG_TO_RAD;
+  const centerLatitude = state.globeCenterLat * DEG_TO_RAD;
+  const cosLatitude = Math.cos(latitude);
+  const x = cosLatitude * Math.sin(longitude);
+  const y = Math.cos(centerLatitude) * Math.sin(latitude)
+    - Math.sin(centerLatitude) * cosLatitude * Math.cos(longitude);
+  const visibility = Math.sin(centerLatitude) * Math.sin(latitude)
+    + Math.cos(centerLatitude) * cosLatitude * Math.cos(longitude);
+  return {
+    x: GLOBE_CENTER + GLOBE_RADIUS * x,
+    y: GLOBE_CENTER - GLOBE_RADIUS * y,
+    visibility,
+  };
+}
+
+function interpolateGeoPoint(start, end, amount) {
+  let longitudeDelta = end[0] - start[0];
+  if (longitudeDelta > 180) longitudeDelta -= 360;
+  if (longitudeDelta < -180) longitudeDelta += 360;
+  return [
+    start[0] + longitudeDelta * amount,
+    start[1] + (end[1] - start[1]) * amount,
+  ];
+}
+
+function findGlobeHorizon(start, end, startVisible) {
+  let low = 0;
+  let high = 1;
+  for (let iteration = 0; iteration < 16; iteration += 1) {
+    const midpoint = (low + high) / 2;
+    const point = projectGlobePoint(interpolateGeoPoint(start, end, midpoint));
+    if ((point.visibility >= 0) === startVisible) low = midpoint;
+    else high = midpoint;
+  }
+  return projectGlobePoint(interpolateGeoPoint(start, end, (low + high) / 2));
+}
+
+function sampleGeoRing(ring) {
+  const points = [];
+  for (let index = 0; index < ring.length - 1; index += 1) {
+    const start = ring[index];
+    const end = ring[index + 1];
+    let longitudeDelta = end[0] - start[0];
+    if (longitudeDelta > 180) longitudeDelta -= 360;
+    if (longitudeDelta < -180) longitudeDelta += 360;
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(longitudeDelta), Math.abs(end[1] - start[1])) / 4));
+    for (let step = 0; step < steps; step += 1) {
+      points.push(interpolateGeoPoint(start, [start[0] + longitudeDelta, end[1]], step / steps));
+    }
+  }
+  return points;
+}
+
+function projectGlobeLine(points, closed = false) {
+  if (points.length < 2) return '';
+  const pathPoints = closed ? [...points, points[0]] : points;
+  let path = '';
+  let drawing = false;
+  for (let index = 0; index < pathPoints.length - 1; index += 1) {
+    const start = pathPoints[index];
+    const end = pathPoints[index + 1];
+    const startPoint = projectGlobePoint(start);
+    const endPoint = projectGlobePoint(end);
+    const startVisible = startPoint.visibility >= 0;
+    const endVisible = endPoint.visibility >= 0;
+    if (startVisible && endVisible) {
+      if (!drawing) path += `M${startPoint.x.toFixed(2)},${startPoint.y.toFixed(2)}`;
+      path += `L${endPoint.x.toFixed(2)},${endPoint.y.toFixed(2)}`;
+      drawing = true;
+    } else if (startVisible !== endVisible) {
+      const horizon = findGlobeHorizon(start, end, startVisible);
+      if (startVisible) {
+        if (!drawing) path += `M${startPoint.x.toFixed(2)},${startPoint.y.toFixed(2)}`;
+        path += `L${horizon.x.toFixed(2)},${horizon.y.toFixed(2)}`;
+        drawing = false;
+      } else {
+        path += `M${horizon.x.toFixed(2)},${horizon.y.toFixed(2)}L${endPoint.x.toFixed(2)},${endPoint.y.toFixed(2)}`;
+        drawing = true;
+      }
+    } else {
+      drawing = false;
+    }
+  }
+  if (closed && points.every((coordinate) => projectGlobePoint(coordinate).visibility >= 0)) path += 'Z';
+  return path;
+}
+
+function projectGeoRing(ring) {
+  const points = sampleGeoRing(ring);
+  if (points.length < 3) return { path: '', fullyVisible: false };
+  const fullyVisible = points.every((coordinate) => projectGlobePoint(coordinate).visibility >= 0);
+  return {
+    path: projectGlobeLine(points, fullyVisible),
+    fullyVisible,
+  };
+}
+
+function renderGlobeGrid() {
+  const paths = [];
+  for (let latitude = -60; latitude <= 60; latitude += 30) {
+    const points = [];
+    for (let longitude = -180; longitude <= 180; longitude += 4) points.push([longitude, latitude]);
+    paths.push(svgEl('path', { d: projectGlobeLine(points), class: 'globe-graticule' }));
+  }
+  for (let longitude = -180; longitude < 180; longitude += 30) {
+    const points = [];
+    for (let latitude = -88; latitude <= 88; latitude += 4) points.push([longitude, latitude]);
+    paths.push(svgEl('path', { d: projectGlobeLine(points), class: 'globe-graticule' }));
+  }
+  dom['globe-grid'].replaceChildren(...paths);
+}
+
+function polygonPath(polygon) {
+  const rings = polygon.map(projectGeoRing).filter((ring) => ring.path);
+  return {
+    path: rings.map((ring) => ring.path).join(' '),
+    fullyVisible: rings.length > 0 && rings.every((ring) => ring.fullyVisible),
+  };
+}
+
+function renderGlobeMarker(country) {
+  if (!country || !Number.isFinite(country.lat) || !Number.isFinite(country.lon)) {
+    dom['globe-marker'].setAttribute('hidden', '');
+    dom['globe-marker-halo'].setAttribute('hidden', '');
+    return;
+  }
+  const point = projectGlobePoint([country.lon, country.lat]);
+  if (point.visibility < 0) {
+    dom['globe-marker'].setAttribute('hidden', '');
+    dom['globe-marker-halo'].setAttribute('hidden', '');
+    return;
+  }
+  for (const marker of [dom['globe-marker'], dom['globe-marker-halo']]) {
+    marker.removeAttribute('hidden');
+    marker.setAttribute('cx', point.x.toFixed(2));
+    marker.setAttribute('cy', point.y.toFixed(2));
+  }
+}
+
+function renderGlobe() {
+  if (!state.globeFeatures.length) return;
+  const countriesByCode = new Map(state.countries.map((country) => [country.iso3, country]));
+  const selectableCodes = new Set(state.globeFeatures
+    .map((feature) => feature.properties.iso3)
+    .filter((code) => countriesByCode.has(code)));
+  const keyboardCodes = new Set();
+  const paths = [];
+  for (const feature of state.globeFeatures) {
+    const code = feature.properties.iso3;
+    const country = countriesByCode.get(code);
+    const geometry = feature.geometry;
+    const polygons = geometry.type === 'Polygon' ? [geometry.coordinates]
+      : geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
+    for (const polygon of polygons) {
+      const projected = polygonPath(polygon);
+      if (!projected.path) continue;
+      const selected = country && state.selected?.iso3 === code;
+      const className = `globe-country ${country ? 'is-selectable' : 'is-unavailable'}${selected ? ' is-selected' : ''}`;
+      const keyboardTarget = country && !keyboardCodes.has(code);
+      if (country) keyboardCodes.add(code);
+      const attributes = {
+        d: projected.path,
+        class: className,
+        'fill-rule': 'evenodd',
+        'data-country-code': country ? code : '',
+        'aria-label': country ? `Select ${country.name}` : feature.properties.name,
+        'aria-pressed': country ? String(Boolean(selected)) : 'false',
+        ...(country ? { role: 'button', tabindex: keyboardTarget ? '0' : '-1' } : { 'aria-hidden': 'true' }),
+      };
+      const path = svgEl('path', attributes);
+      path.append(svgEl('title', {}, country ? `Select ${country.name}` : feature.properties.name));
+      if (projected.fullyVisible) path.classList.add('is-filled');
+      paths.push(path);
+    }
+  }
+  dom['globe-countries'].replaceChildren(...paths);
+  renderGlobeGrid();
+  renderGlobeMarker(state.selected);
+  dom['globe-caption'].textContent = state.selected
+    ? `${state.selected.name.toUpperCase()} · ${Number.isFinite(state.selected.lat) ? `${Math.abs(state.selected.lat).toFixed(1)}°${state.selected.lat >= 0 ? 'N' : 'S'}` : '—'} ${Number.isFinite(state.selected.lon) ? `${Math.abs(state.selected.lon).toFixed(1)}°${state.selected.lon >= 0 ? 'E' : 'W'}` : ''}`
+    : 'DRAG TO ROTATE THE WORLD';
+  dom['globe-count'].textContent = `${formatNumber(selectableCodes.size)} COUNTRIES · ROTATE TO EXPLORE`;
+}
+
+function centerGlobeOnCountry(country) {
+  if (Number.isFinite(country?.lat) && Number.isFinite(country?.lon)) {
+    state.globeCenterLon = country.lon;
+    state.globeCenterLat = Math.max(-80, Math.min(80, country.lat));
+  }
+  renderGlobe();
+}
+
+async function loadGlobeData() {
+  const url = assertHttpsUrl(API.globe);
+  const service = serviceForUrl(url);
+  const startedAt = performance.now();
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+  recordHealth(service, { status: 'checking', message: 'Loading country boundaries' });
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/geo+json, application/json' },
+      cache: 'force-cache',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`World map request failed with HTTP ${response.status}`);
+    const collection = await response.json();
+    if (collection?.type !== 'FeatureCollection' || !Array.isArray(collection.features)) {
+      throw new Error('World map response is not a GeoJSON feature collection.');
+    }
+    state.globeFeatures = collection.features.map((feature) => {
+      const properties = feature?.properties || {};
+      return {
+        properties: {
+          iso3: properties.ADM0_A3 || properties.ISO_A3_EH || properties.ISO_A3,
+          name: properties.ADMIN || properties.NAME,
+        },
+        geometry: feature.geometry,
+      };
+    }).filter((feature) => (
+      typeof feature.properties.iso3 === 'string'
+      && feature.properties.iso3 !== '-99'
+      && typeof feature.properties.name === 'string'
+      && feature.geometry
+      && ['Polygon', 'MultiPolygon'].includes(feature.geometry.type)
+    ));
+    recordHealth(service, {
+      status: 'ok',
+      httpStatus: response.status,
+      latency: Math.round(performance.now() - startedAt),
+      savedAt: Date.now(),
+      message: 'Country boundaries loaded',
+    });
+    renderGlobe();
+  } catch (error) {
+    dom['globe-caption'].textContent = 'WORLD MAP UNAVAILABLE · USE COUNTRY SEARCH';
+    dom['globe-count'].textContent = '';
+    recordHealth(service, {
+      status: 'error',
+      latency: Math.round(performance.now() - startedAt),
+      message: error instanceof Error ? error.message : 'Country map request failed',
+    });
+    console.error('Interactive world map could not be loaded.', error);
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 function formatNumber(value, options = {}) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
   return new Intl.NumberFormat('en-US', options).format(value);
@@ -287,7 +553,7 @@ function renderHealth() {
   dom['health-dot'].classList.toggle('is-warning', degraded);
 }
 
-function renderSparkline(container, values, tone = 'cyan') {
+function renderSparkline(container, values, tone = 'accent') {
   const clean = values.filter((value) => typeof value === 'number' && Number.isFinite(value));
   if (clean.length < 2) {
     container.replaceChildren(el('div', 'sparkline-empty'));
@@ -402,14 +668,6 @@ function renderCountryProfile(country) {
   dom['currency-chart-title'].textContent = `Dollar against ${country.currency || 'local currency'}`;
   dom['chart-unit-label'].textContent = `USD / ${country.currency || '—'}`;
   dom['feed-country'].textContent = country.name.toUpperCase();
-  const longitudePosition = Number.isFinite(country.lon) ? Math.max(12, Math.min(82, 50 + country.lon / 180 * 35)) : 66;
-  const latitudePosition = Number.isFinite(country.lat) ? Math.max(14, Math.min(82, 50 - country.lat / 90 * 35)) : 38;
-  const xSlot = Math.round((longitudePosition - 12) / 70 * 6);
-  const ySlot = Math.round((latitudePosition - 14) / 68 * 6);
-  dom['globe-point'].className = `globe-point x-${xSlot} y-${ySlot}`;
-  dom['globe-caption'].textContent = Number.isFinite(country.lat) && Number.isFinite(country.lon)
-    ? `${country.lat.toFixed(1)}° / ${country.lon.toFixed(1)}°`
-    : 'GLOBAL POSITION';
 }
 
 function setKpiLoading(isLoading) {
@@ -420,10 +678,15 @@ function setKpiLoading(isLoading) {
 
 function selectCountry(country, force = false) {
   if (!country || (state.selected?.iso3 === country.iso3 && !force)) return;
+  if (dom['region-filter'].value !== 'all' && country.region !== dom['region-filter'].value) {
+    dom['region-filter'].value = country.region || 'all';
+    populateCountryOptions(false);
+  }
   state.selected = country;
   dom['country-search'].value = country.name;
   setKpiLoading(true);
   renderCountryProfile(country);
+  centerGlobeOnCountry(country);
   populateCompareOptions();
   loadCountryData(country, force);
 }
@@ -514,7 +777,7 @@ function updateMetrics(exchange, coins, inflation, gdp, history, country) {
     if (fxPoints.length > 1) {
       const change = ((fxPoints.at(-1).value - fxPoints[0].value) / fxPoints[0].value) * 100;
       setDelta(dom['fx-delta'], `${change > 0 ? '+' : ''}${change.toFixed(2)}% USD`, change > 0 ? 'negative' : 'positive');
-      renderSparkline(dom['fx-sparkline'], fxPoints.map((point) => point.value), 'cyan');
+      renderSparkline(dom['fx-sparkline'], fxPoints.map((point) => point.value), 'accent');
     } else {
       setDelta(dom['fx-delta'], 'No FX trend');
       renderSparkline(dom['fx-sparkline'], []);
@@ -642,7 +905,7 @@ function renderChart(history, compareHistory, country, compareCountry) {
     svg.append(svgEl('path', {
       d: path,
       fill: 'none',
-      stroke: item.tone === 'primary' ? 'var(--cyan)' : 'var(--amber)',
+      stroke: item.tone === 'primary' ? 'var(--accent)' : 'var(--amber)',
       'stroke-width': item.tone === 'primary' ? 2.4 : 1.8,
       'vector-effect': 'non-scaling-stroke',
       'stroke-linecap': 'round',
@@ -655,7 +918,7 @@ function renderChart(history, compareHistory, country, compareCountry) {
         cx: point.x,
         cy: point.y,
         r: index === points.length - 1 ? 3.2 : 2,
-        fill: item.tone === 'primary' ? 'var(--cyan)' : 'var(--amber)',
+        fill: item.tone === 'primary' ? 'var(--accent)' : 'var(--amber)',
         stroke: 'var(--surface)',
         'stroke-width': 1.5,
       });
@@ -933,7 +1196,7 @@ function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   const isDark = theme === 'dark';
   dom['theme-toggle'].setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
-  document.querySelector('meta[name="theme-color"]').content = isDark ? '#090d16' : '#f3f6fa';
+  document.querySelector('meta[name="theme-color"]').content = isDark ? '#0b090a' : '#f7f4f2';
   try {
     localStorage.setItem('fieldnotes-theme', theme);
   } catch (error) {
@@ -994,6 +1257,69 @@ dom['country-search'].addEventListener('change', onCountrySearch);
 dom['country-search'].addEventListener('keydown', (event) => {
   if (event.key === 'Enter') onCountrySearch();
 });
+dom['world-globe'].addEventListener('click', (event) => {
+  if (state.globeSuppressClick) {
+    state.globeSuppressClick = false;
+    return;
+  }
+  if (!(event.target instanceof Element)) return;
+  const path = event.target.closest('.globe-country.is-selectable');
+  if (!path) return;
+  const country = state.countries.find((item) => item.iso3 === path.getAttribute('data-country-code'));
+  if (country) selectCountry(country);
+});
+dom['world-globe'].addEventListener('keydown', (event) => {
+  if (!['Enter', ' '].includes(event.key) || !(event.target instanceof Element)) return;
+  const path = event.target.closest('.globe-country.is-selectable');
+  if (!path) return;
+  event.preventDefault();
+  const country = state.countries.find((item) => item.iso3 === path.getAttribute('data-country-code'));
+  if (country) selectCountry(country);
+});
+dom['world-globe'].addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  state.globeSuppressClick = false;
+  state.globeDrag = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+    moved: false,
+  };
+});
+document.addEventListener('pointermove', (event) => {
+  const drag = state.globeDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  const totalMovement = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+  if (totalMovement > 4 && !drag.moved) {
+    drag.moved = true;
+    dom['world-globe'].setPointerCapture(event.pointerId);
+  }
+  if (!drag.moved) return;
+  const diameter = Math.max(dom['world-globe'].getBoundingClientRect().width, 1);
+  state.globeCenterLon = normalizedLongitude(state.globeCenterLon - ((event.clientX - drag.lastX) / diameter) * 180);
+  state.globeCenterLat = Math.max(-80, Math.min(80, state.globeCenterLat + ((event.clientY - drag.lastY) / diameter) * 180));
+  drag.lastX = event.clientX;
+  drag.lastY = event.clientY;
+  renderGlobe();
+});
+function finishGlobeDrag(event) {
+  const drag = state.globeDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  state.globeDrag = null;
+  if (drag.moved) state.globeSuppressClick = true;
+}
+document.addEventListener('pointerup', finishGlobeDrag);
+document.addEventListener('pointercancel', finishGlobeDrag);
+dom['globe-reset'].addEventListener('click', () => {
+  if (state.selected) centerGlobeOnCountry(state.selected);
+  else {
+    state.globeCenterLon = 0;
+    state.globeCenterLat = 0;
+    renderGlobe();
+  }
+});
 dom['refresh-button'].addEventListener('click', () => refreshDashboard(true));
 dom['export-button'].addEventListener('click', downloadCsv);
 dom['theme-toggle'].addEventListener('click', () => {
@@ -1027,9 +1353,10 @@ try {
 }
 const initialTheme = document.documentElement.dataset.theme;
 dom['theme-toggle'].setAttribute('aria-label', initialTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
-document.querySelector('meta[name="theme-color"]').content = initialTheme === 'dark' ? '#090d16' : '#f3f6fa';
+document.querySelector('meta[name="theme-color"]').content = initialTheme === 'dark' ? '#0b090a' : '#f7f4f2';
 
 renderHealth();
+loadGlobeData();
 bootDashboard();
 window.setInterval(() => {
   if (state.selected && document.visibilityState === 'visible') loadCountryData(state.selected);
