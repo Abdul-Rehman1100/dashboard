@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9f7">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.worldbank.org https://countriesnow.space https://api.frankfurter.dev https://api.coingecko.com https://api.bigdatacloud.net https://open.er-api.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>Global economic pulse — Fieldnotes</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to dashboard</a>
+  <header class="topbar">
+    <a class="wordmark" href="#" aria-label="Fieldnotes home">
+      <span class="wordmark-mark" aria-hidden="true">F</span>
+      <span>FIELDNOTES<span class="wordmark-divider">/</span>ECONOMICS</span>
+    </a>
+    <div class="topbar-meta">
+      <span class="live-indicator"><i aria-hidden="true"></i><span id="status-text" aria-live="polite">Connecting to data sources</span></span>
+      <span class="updated-label" id="updated-at">Updated --</span>
+      <button class="icon-button" id="refresh-button" type="button" aria-label="Refresh dashboard" title="Refresh dashboard">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 9.2A6.6 6.6 0 0 0 4.7 6.5L3.2 8M3.2 8V4.8M3.2 8h3.2M3.5 10.8a6.6 6.6 0 0 0 11.8 2.7l1.5-1.5m0 0v3.2m0-3.2h-3.2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main-content" class="page-shell">
+    <section class="intro">
+      <div>
+        <p class="eyebrow">GLOBAL ECONOMIC PULSE <span class="eyebrow-rule"></span> FIELD REPORT 01</p>
+        <h1>Capital moves.<br><em>Context matters.</em></h1>
+        <p class="intro-copy">A clear-eyed view of currency, purchasing power and digital assets — grounded in public economic data.</p>
+      </div>
+      <div class="country-controls">
+        <label for="region-filter">World Bank region</label>
+        <select id="region-filter" aria-label="Filter countries by World Bank region">
+          <option value="all">All regions</option>
+        </select>
+        <label for="country-search">Country</label>
+        <input id="country-search" list="country-options" value="Japan" autocomplete="off" placeholder="Search countries">
+        <datalist id="country-options"></datalist>
+      </div>
+    </section>
+
+    <section class="context-bar" aria-label="Selected country context">
+      <div class="context-place">
+        <span class="country-code" id="country-code">JP</span>
+        <div><p class="context-name" id="country-name">Japan</p><p class="context-region" id="country-region">East Asia &amp; Pacific · Loading profile…</p></div>
+      </div>
+      <div class="context-detail"><span>CAPITAL</span><strong id="capital">—</strong></div>
+      <div class="context-detail"><span>LOCAL CURRENCY</span><strong id="currency-label">—</strong></div>
+      <div class="context-detail"><span>POPULATION</span><strong id="population">—</strong></div>
+      <div class="context-detail context-coordinate"><span>WB REFERENCE POINT</span><strong id="coordinates">—</strong></div>
+    </section>
+
+    <section class="metrics-grid" aria-label="Economic overview">
+      <article class="metric-panel">
+        <div class="panel-top"><span class="eyebrow">01 / PURCHASING POWER</span><span class="source-tag" id="fx-source">EXCHANGE RATE</span></div>
+        <p class="metric-label">1 USD in local currency</p>
+        <p class="metric-value number" id="fx-value" aria-live="polite">—</p>
+        <p class="metric-foot" id="fx-foot">Loading reference rate…</p>
+      </article>
+      <article class="metric-panel">
+        <div class="panel-top"><span class="eyebrow">02 / COST OF LIVING</span><span class="source-tag">WORLD BANK</span></div>
+        <p class="metric-label">Annual consumer inflation</p>
+        <p class="metric-value number" id="inflation-value">—</p>
+        <p class="metric-foot" id="inflation-foot">Latest reported year</p>
+      </article>
+      <article class="metric-panel">
+        <div class="panel-top"><span class="eyebrow">03 / INCOME BASELINE</span><span class="source-tag">WORLD BANK</span></div>
+        <p class="metric-label">GDP per capita</p>
+        <p class="metric-value number" id="gdp-value">—</p>
+        <p class="metric-foot" id="gdp-foot">Current US dollars · latest reported</p>
+      </article>
+      <article class="metric-panel metric-market">
+        <div class="panel-top"><span class="eyebrow">04 / DIGITAL ASSETS</span><span class="source-tag">COINGECKO</span></div>
+        <p class="metric-label">Bitcoin · local equivalent</p>
+        <p class="metric-value number" id="bitcoin-value">—</p>
+        <p class="metric-foot" id="bitcoin-foot">Market price translated at reference rate</p>
+      </article>
+    </section>
+
+    <section class="dashboard-grid">
+      <article class="panel chart-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">05 / CURRENCY SIGNAL</p><h2>Dollar against <span id="chart-currency">JPY</span></h2></div>
+          <span class="range-note">30 DAY VIEW <span aria-hidden="true">↗</span></span>
+        </div>
+        <div class="chart-summary"><strong class="number" id="chart-current">—</strong><span id="chart-change">Loading daily reference series…</span></div>
+        <div class="chart-container" id="fx-chart" role="img" aria-label="30 day currency exchange trend">
+          <div class="chart-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="chart-axis"><span id="chart-start">30 DAYS AGO</span><span>DAILY ECB REFERENCE</span><span id="chart-end">LATEST</span></div>
+        <p class="panel-note" id="chart-note">Frankfurter provides daily reference rates; weekends and market holidays are omitted.</p>
+      </article>
+
+      <article class="panel market-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">06 / MARKET BOARD</p><h2>Crypto, in context</h2></div>
+          <span class="market-mark" aria-hidden="true">↗</span>
+        </div>
+        <p class="panel-note market-intro">Global spot prices translated into <span id="market-currency">JPY</span>. The local equivalent is indicative, not a local exchange quote.</p>
+        <div class="asset-list" id="asset-list" aria-live="polite">
+          <div class="asset-row skeleton-row"><span></span><i></i></div>
+          <div class="asset-row skeleton-row"><span></span><i></i></div>
+          <div class="asset-row skeleton-row"><span></span><i></i></div>
+        </div>
+        <div class="market-footer"><span>DATA FROM COINGECKO</span><span id="market-updated">—</span></div>
+      </article>
+
+      <article class="panel geography-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">07 / GEOGRAPHY &amp; SCALE</p><h2>Place, not just numbers</h2></div>
+          <span class="source-tag">WORLD BANK · BIGDATACLOUD</span>
+        </div>
+        <div class="geo-content">
+          <div class="globe-stage">
+            <div class="globe" aria-hidden="true">
+              <span class="globe-lat globe-lat-one"></span><span class="globe-lat globe-lat-two"></span>
+              <span class="globe-long globe-long-one"></span><span class="globe-long globe-long-two"></span>
+              <span class="globe-point" id="globe-point"></span>
+            </div>
+            <span class="globe-caption" id="globe-caption">GLOBAL POSITION</span>
+          </div>
+          <div class="geo-stats">
+            <div class="geo-stat"><span>WORLD BANK REGION</span><strong id="geo-region">—</strong></div>
+            <div class="geo-stat"><span>INCOME CLASSIFICATION</span><strong id="income-level">—</strong></div>
+            <div class="geo-stat"><span>LAND AREA</span><strong id="land-area">—</strong></div>
+            <p class="panel-note">Coordinates use a World Bank country reference point, reverse-geocoded for nearby locality. The globe is illustrative, not a live map.</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel fx-panel">
+        <div class="panel-heading">
+          <div><p class="eyebrow">08 / EXCHANGE DESK</p><h2>One dollar, in brief</h2></div>
+          <span class="source-tag">REFERENCE RATE</span>
+        </div>
+        <div class="rate-feature">
+          <span>USD</span><span class="rate-arrow" aria-hidden="true">→</span>
+          <strong id="rate-to-code">JPY</strong><b class="number" id="rate-to-value">—</b>
+        </div>
+        <div class="rate-list" id="rate-list" aria-live="polite">
+          <div class="rate-skeleton"></div><div class="rate-skeleton"></div><div class="rate-skeleton"></div>
+        </div>
+        <p class="panel-note" id="rate-note">Reference rates are updated periodically and are not intended for transaction execution.</p>
+      </article>
+    </section>
+
+    <section class="source-strip" aria-label="Data source and timing notes">
+      <div><span class="source-dot"></span><strong>Public data, independent signals.</strong><span>Economic observations can lag; market and FX figures use each provider’s published update schedule.</span></div>
+      <button type="button" class="text-button" id="source-details-button" aria-expanded="false" aria-controls="source-details">About the data <span aria-hidden="true">+</span></button>
+      <div class="source-details" id="source-details" hidden>
+        <p><strong>World Bank:</strong> country profiles, GDP per capita and consumer-price inflation. Annual observations are the latest reported, not real-time estimates.</p>
+        <p><strong>ExchangeRate-API Open Access:</strong> daily USD-based reference rates. <strong>Frankfurter:</strong> historical European Central Bank reference rates for the chart where supported.</p>
+        <p><strong>CoinGecko:</strong> global crypto market prices. <strong>CountriesNow:</strong> country and currency directory. <strong>BigDataCloud:</strong> reverse-geocoded capital coordinates.</p>
+        <p>Data is cached in this browser to reduce repeat requests. Sources are public services with their own availability and fair-use limits; “free” does not mean unlimited.</p>
+      </div>
+    </section>
+
+    <footer class="page-footer"><span>FIELDNOTES / ECONOMICS</span><span>AN EXPLORATORY VIEW · NOT FINANCIAL ADVICE</span></footer>
+  </main>
+</body>
+</html>
