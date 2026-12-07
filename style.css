@@ -212,6 +212,36 @@ h1 span { color: var(--accent); }
 .geo-data strong { font-size: 11px; font-weight: 550; line-height: 1.45; }
 .micro-note { margin: 12px 0 0; color: var(--muted); font-size: 9px; line-height: 1.65; }
 
+.trend-section { margin-top: 20px; }
+.trend-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.trend-section-head h2 { margin: 5px 0 0; color: var(--text); font: 400 clamp(20px, 2.2vw, 25px)/1.15 Georgia, "Times New Roman", serif; letter-spacing: -.025em; }
+.trend-section-source { color: var(--quiet); font: 8px var(--mono); letter-spacing: .08em; }
+.trend-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 12px; }
+.trend-card { min-height: 0; padding: 18px; }
+.trend-card h3 { margin: 5px 0 0; font: 400 17px/1.2 Georgia, "Times New Roman", serif; }
+.trend-card .source-tag { white-space: nowrap; }
+.trend-readout { display: flex; min-height: 38px; align-items: baseline; gap: 9px; margin-top: 13px; }
+.trend-readout strong { color: var(--text); font-size: 21px; font-weight: 550; letter-spacing: -.04em; }
+#inflation-trend-value { color: var(--amber); }
+#gdp-trend-value { color: var(--emerald); }
+#asset-trend-value { color: var(--accent); }
+#asset-trend-value.positive { color: var(--emerald); }
+#asset-trend-value.negative { color: var(--coral); }
+.trend-readout span { color: var(--muted); font-size: 9px; }
+.trend-chart { height: 154px; margin-top: 5px; }
+.trend-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.trend-y-label { fill: var(--quiet); font: 8px var(--mono); font-variant-numeric: tabular-nums; }
+.trend-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--quiet); font: 8px var(--mono); }
+.trend-note { min-height: 28px; margin: 10px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
+.trend-empty { display: grid; min-height: 100%; margin: 0; place-items: center; color: var(--muted); font-size: 10px; line-height: 1.55; text-align: center; }
+.trend-skeleton { display: flex; height: 100%; align-items: flex-end; justify-content: space-around; gap: 8px; padding: 12px 5px 0; border-bottom: 1px solid var(--border); }
+.trend-skeleton i { width: 8px; height: 45%; background: linear-gradient(180deg,var(--accent-soft),var(--surface-raised)); animation: shimmer 1.3s ease-in-out infinite alternate; }
+.trend-skeleton i:nth-child(2n) { height: 72%; }
+.trend-skeleton i:nth-child(3n) { height: 57%; }
+.trend-legend { min-height: 14px; gap: 11px; margin-top: 5px; }
+.legend-swatch.emerald { background: var(--emerald); }
+.legend-swatch.amber { background: var(--amber); }
+
 .signal-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 12px; }
 .market-panel, .insight-panel, .feed-panel { min-height: 274px; padding: 19px; }
 .market-currency { padding: 4px 7px; border: 1px solid var(--border); color: var(--accent); font: 9px var(--mono); }
@@ -284,6 +314,7 @@ h1 span { color: var(--accent); }
   .country-context { gap: 9px; }
   .context-item { min-width: 65px; }
   .visual-stage { grid-template-columns: minmax(0,1.5fr) minmax(260px,.9fr); }
+  .trend-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .health-list { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 760px) {
@@ -363,6 +394,10 @@ h1 span { color: var(--accent); }
   .geo-data { gap: 12px; }
   .geo-data strong { font-size: 10px; }
   .micro-note { font-size: 8px; }
+  .trend-section-head { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .trend-grid { grid-template-columns: 1fr; }
+  .trend-card { padding: 15px; }
+  .trend-chart { height: 170px; }
   .signal-grid { grid-template-columns: 1fr; gap: 8px; }
   .market-panel, .insight-panel, .feed-panel { min-height: 0; }
   .feed-panel { grid-column: auto; }

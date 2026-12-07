@@ -121,7 +121,7 @@
         <div class="chart-container" id="fx-chart" aria-label="Interactive exchange rate trend">
           <div class="chart-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         </div>
-        <div class="chart-axis"><span id="chart-start">—</span><span>DAILY ECB REFERENCE OBSERVATIONS</span><span id="chart-end">—</span></div>
+        <div class="chart-axis"><span id="chart-start">—</span><span id="chart-axis-caption">DAILY ECB REFERENCE OBSERVATIONS</span><span id="chart-end">—</span></div>
         <p class="chart-note" id="chart-note">Weekends and market holidays are omitted. Comparison mode indexes both series to 100.</p>
       </article>
 
@@ -172,10 +172,58 @@
       </article>
     </section>
 
+    <section class="trend-section" aria-labelledby="trend-section-title">
+      <header class="trend-section-head">
+        <div><p class="eyebrow">03 / STRUCTURAL SIGNALS</p><h2 id="trend-section-title">Long-run context. Live-market movement.</h2></div>
+        <span class="trend-section-source">WORLD BANK · COINGECKO</span>
+      </header>
+      <div class="trend-grid">
+        <article class="panel trend-card">
+          <header class="section-head">
+            <div><p class="eyebrow">CONSUMER PRICES</p><h3>Inflation history</h3></div>
+            <span class="source-tag">ANNUAL · WORLD BANK</span>
+          </header>
+          <div class="trend-readout"><strong class="number" id="inflation-trend-value">—</strong><span id="inflation-trend-date">Loading annual series…</span></div>
+          <div class="trend-chart" id="inflation-trend-chart" aria-label="Annual consumer inflation history">
+            <div class="trend-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="trend-axis"><span id="inflation-trend-start">—</span><span id="inflation-trend-end">—</span></div>
+          <p class="trend-note" id="inflation-trend-note">Year-over-year consumer price inflation.</p>
+        </article>
+
+        <article class="panel trend-card">
+          <header class="section-head">
+            <div><p class="eyebrow">INCOME BASELINE</p><h3>GDP per capita</h3></div>
+            <span class="source-tag">CURRENT USD · WORLD BANK</span>
+          </header>
+          <div class="trend-readout"><strong class="number" id="gdp-trend-value">—</strong><span id="gdp-trend-date">Loading annual series…</span></div>
+          <div class="trend-chart" id="gdp-trend-chart" aria-label="Annual GDP per capita history">
+            <div class="trend-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="trend-axis"><span id="gdp-trend-start">—</span><span id="gdp-trend-end">—</span></div>
+          <p class="trend-note" id="gdp-trend-note">Annual GDP per person in current US dollars.</p>
+        </article>
+
+        <article class="panel trend-card">
+          <header class="section-head">
+            <div><p class="eyebrow">DIGITAL ASSETS</p><h3>Market performance</h3></div>
+            <span class="source-tag">7 DAYS · COINGECKO</span>
+          </header>
+          <div class="trend-readout"><strong class="number" id="asset-trend-value">—</strong><span id="asset-trend-date">Indexed to 100 at start</span></div>
+          <div class="trend-chart" id="asset-trend-chart" aria-label="Seven-day indexed Bitcoin, Ethereum and Tether price performance">
+            <div class="trend-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="chart-legend trend-legend" id="asset-trend-legend"></div>
+          <div class="trend-axis"><span>7D AGO</span><span>NOW</span></div>
+          <p class="trend-note" id="asset-trend-note">Global USD market prices, rebased to 100.</p>
+        </article>
+      </div>
+    </section>
+
     <section class="signal-grid" aria-label="Market signals and automated insights">
       <article class="panel market-panel">
         <header class="section-head">
-          <div><p class="eyebrow">03 / MARKET BOARD</p><h2>Crypto, in context</h2></div>
+          <div><p class="eyebrow">04 / MARKET BOARD</p><h2>Crypto, in context</h2></div>
           <span class="market-currency" id="market-currency">JPY</span>
         </header>
         <p class="panel-intro">Global spot translated into local currency. Indicative, not a local exchange quote.</p>
@@ -187,7 +235,7 @@
 
       <article class="panel insight-panel">
         <header class="section-head">
-          <div><p class="eyebrow">04 / AUTOMATED INSIGHT</p><h2>Signals in context</h2></div>
+          <div><p class="eyebrow">05 / AUTOMATED INSIGHT</p><h2>Signals in context</h2></div>
           <span class="insight-mark" id="insight-mark" aria-hidden="true">✳</span>
         </header>
         <div class="insight-body" id="insight-body">
@@ -199,7 +247,7 @@
 
       <article class="panel feed-panel">
         <header class="section-head">
-          <div><p class="eyebrow">05 / SIGNAL FEED</p><h2>Market pulse</h2></div>
+          <div><p class="eyebrow">06 / SIGNAL FEED</p><h2>Market pulse</h2></div>
           <button id="ticker-toggle" class="text-button" type="button" aria-pressed="false">Pause</button>
         </header>
         <div class="feed-viewport">

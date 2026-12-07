@@ -85,7 +85,11 @@ const dom = Object.fromEntries([
   'gdp-value', 'gdp-delta', 'gdp-foot', 'gdp-sparkline',
   'bitcoin-value', 'bitcoin-delta', 'bitcoin-foot', 'bitcoin-sparkline',
   'currency-chart-title', 'chart-current', 'chart-change', 'chart-unit-label',
-  'chart-legend', 'fx-chart', 'chart-start', 'chart-end', 'chart-note', 'range-select',
+  'chart-legend', 'fx-chart', 'chart-start', 'chart-end', 'chart-axis-caption', 'chart-note', 'range-select',
+  'inflation-trend-value', 'inflation-trend-date', 'inflation-trend-chart', 'inflation-trend-start',
+  'inflation-trend-end', 'inflation-trend-note', 'gdp-trend-value', 'gdp-trend-date', 'gdp-trend-chart',
+  'gdp-trend-start', 'gdp-trend-end', 'gdp-trend-note', 'asset-trend-value', 'asset-trend-date',
+  'asset-trend-chart', 'asset-trend-legend', 'asset-trend-note',
   'compare-mode', 'compare-country', 'world-globe', 'globe-grid', 'globe-countries', 'globe-marker',
   'globe-marker-halo', 'globe-reset', 'globe-caption', 'globe-count', 'geo-region', 'income-level',
   'land-area', 'coordinates', 'geo-locality', 'market-currency', 'asset-list', 'market-updated',
@@ -685,6 +689,7 @@ function selectCountry(country, force = false) {
   state.selected = country;
   dom['country-search'].value = country.name;
   setKpiLoading(true);
+  setTrendLoading();
   renderCountryProfile(country);
   centerGlobeOnCountry(country);
   populateCompareOptions();
@@ -834,20 +839,280 @@ function addChartLegend(label, colorClass) {
   return item;
 }
 
-function renderChart(history, compareHistory, country, compareCountry) {
-  const primaryPoints = historyPoints(history, country.currency, state.rangeDays);
-  if (primaryPoints.length < 2) {
+function renderSeriesPlot(container, series, options = {}) {
+  const plotted = series.map((item) => ({
+    ...item,
+    points: item.points.filter((point) => typeof point.value === 'number' && Number.isFinite(point.value)),
+  })).filter((item) => item.points.length > 1);
+  if (!plotted.length) {
+    container.replaceChildren(el('p', 'trend-empty', options.emptyMessage || 'Not enough observations to draw this trend.'));
+    return null;
+  }
+
+  const width = options.width || 520;
+  const height = options.height || 176;
+  const left = options.showYAxis === false ? 8 : 48;
+  const right = width - 10;
+  const top = 12;
+  const bottom = height - 24;
+  const values = plotted.flatMap((item) => item.points.map((point) => point.value));
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (min === max) {
+    const padding = Math.abs(max) * .03 || 1;
+    min -= padding;
+    max += padding;
+  } else {
+    const padding = (max - min) * .08;
+    min -= padding;
+    max += padding;
+  }
+  const span = max - min;
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    preserveAspectRatio: 'none',
+    role: 'img',
+    'aria-label': options.ariaLabel || 'Economic data trend chart',
+  });
+  for (let index = 0; index < 4; index += 1) {
+    const ratio = index / 3;
+    const y = top + ratio * (bottom - top);
+    const value = max - ratio * span;
+    svg.append(svgEl('line', {
+      x1: left,
+      y1: y,
+      x2: right,
+      y2: y,
+      stroke: 'var(--chart-grid)',
+      'stroke-width': 1,
+    }));
+    if (options.showYAxis !== false) {
+      svg.append(svgEl('text', {
+        x: left - 7,
+        y: y + 3,
+        class: 'trend-y-label',
+        'text-anchor': 'end',
+      }, options.formatAxis ? options.formatAxis(value) : formatNumber(value, { maximumFractionDigits: 1 })));
+    }
+  }
+
+  for (const item of plotted) {
+    const points = item.points.map((point, index) => ({
+      ...point,
+      x: left + (right - left) * index / (item.points.length - 1),
+      y: bottom - (point.value - min) / span * (bottom - top),
+    }));
+    const path = points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+    if (options.fillSingle && plotted.length === 1) {
+      svg.append(svgEl('path', {
+        d: `${path} L${right},${bottom} L${left},${bottom} Z`,
+        fill: options.fillColor || 'var(--chart-fill)',
+      }));
+    }
+    svg.append(svgEl('path', {
+      d: path,
+      fill: 'none',
+      stroke: item.color || 'var(--accent)',
+      'stroke-width': item.strokeWidth || 2.2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'vector-effect': 'non-scaling-stroke',
+    }));
+    const interval = Math.max(1, Math.floor(points.length / 14));
+    points.forEach((point, index) => {
+      if (index % interval !== 0 && index !== points.length - 1) return;
+      const marker = svgEl('circle', {
+        cx: point.x,
+        cy: point.y,
+        r: index === points.length - 1 ? 3 : 2,
+        fill: item.color || 'var(--accent)',
+        stroke: 'var(--surface)',
+        'stroke-width': 1.4,
+      });
+      const date = point.date || `sample ${index + 1}`;
+      const value = options.formatPoint ? options.formatPoint(point.value) : formatNumber(point.value, { maximumFractionDigits: 2 });
+      marker.append(svgEl('title', {}, `${item.label} · ${date} · ${value}`));
+      svg.append(marker);
+    });
+  }
+  container.replaceChildren(svg);
+  return { min, max, points: plotted[0].points };
+}
+
+function setTrendLoading() {
+  const charts = ['inflation-trend-chart', 'gdp-trend-chart', 'asset-trend-chart'];
+  for (const id of charts) {
+    const skeleton = el('div', 'trend-skeleton');
+    for (let index = 0; index < 8; index += 1) skeleton.append(el('i'));
+    dom[id].replaceChildren(skeleton);
+  }
+  for (const id of ['inflation-trend-value', 'gdp-trend-value', 'asset-trend-value']) dom[id].textContent = '—';
+  dom['inflation-trend-date'].textContent = 'Loading annual series…';
+  dom['gdp-trend-date'].textContent = 'Loading annual series…';
+  dom['asset-trend-date'].textContent = 'Loading market series…';
+  dom['asset-trend-legend'].replaceChildren();
+}
+
+function renderTrendCards(country, inflation, gdp, coins) {
+  const indicatorCards = [
+    {
+      data: inflation,
+      valueId: 'inflation-trend-value',
+      dateId: 'inflation-trend-date',
+      chartId: 'inflation-trend-chart',
+      startId: 'inflation-trend-start',
+      endId: 'inflation-trend-end',
+      noteId: 'inflation-trend-note',
+      label: 'Annual inflation',
+      unit: '%',
+      color: 'var(--amber)',
+      empty: `${country.name} does not have enough reported inflation observations for a trend.`,
+      formatValue: (value) => `${formatNumber(value, { maximumFractionDigits: 2 })}%`,
+      formatAxis: (value) => `${value.toFixed(1)}%`,
+      formatPoint: (value) => `${formatNumber(value, { maximumFractionDigits: 2 })}%`,
+      ariaLabel: `${country.name} annual consumer inflation`,
+    },
+    {
+      data: gdp,
+      valueId: 'gdp-trend-value',
+      dateId: 'gdp-trend-date',
+      chartId: 'gdp-trend-chart',
+      startId: 'gdp-trend-start',
+      endId: 'gdp-trend-end',
+      noteId: 'gdp-trend-note',
+      label: 'GDP per capita',
+      unit: 'current USD',
+      color: 'var(--emerald)',
+      empty: `${country.name} does not have enough reported GDP observations for a trend.`,
+      formatValue: (value) => formatMoney(value, 'USD', 0),
+      formatAxis: (value) => formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 }),
+      formatPoint: (value) => formatMoney(value, 'USD', 0),
+      ariaLabel: `${country.name} annual GDP per capita in current US dollars`,
+    },
+  ];
+
+  for (const card of indicatorCards) {
+    const points = (card.data?.series || [])
+      .filter((row) => typeof row.value === 'number' && Number.isFinite(row.value))
+      .map((row) => ({ date: row.date, value: row.value }));
+    const latest = card.data?.latest;
+    dom[card.valueId].textContent = latest ? card.formatValue(latest.value) : '—';
+    dom[card.dateId].textContent = latest ? `Latest report · ${latest.date}` : 'World Bank data unavailable';
+    dom[card.noteId].textContent = latest
+      ? `${card.label} · ${card.unit} · World Bank annual observations.`
+      : `No latest ${card.label.toLowerCase()} report is available for ${country.name}.`;
+    const plot = renderSeriesPlot(dom[card.chartId], [{
+      label: card.label,
+      color: card.color,
+      points,
+    }], {
+      ariaLabel: card.ariaLabel,
+      formatAxis: card.formatAxis,
+      formatPoint: card.formatPoint,
+      emptyMessage: card.empty,
+    });
+    dom[card.startId].textContent = plot?.points[0]?.date || '—';
+    dom[card.endId].textContent = plot?.points.at(-1)?.date || '—';
+  }
+
+  const definitions = [
+    { id: 'bitcoin', label: 'BTC', color: 'var(--accent)', legend: 'accent' },
+    { id: 'ethereum', label: 'ETH', color: 'var(--emerald)', legend: 'emerald' },
+    { id: 'tether', label: 'USDT', color: 'var(--amber)', legend: 'amber' },
+  ];
+  const assetSeries = definitions.flatMap((definition) => {
+    const coin = coins.find((item) => item.id === definition.id);
+    const prices = coin?.sparkline_in_7d?.price?.filter((value) => typeof value === 'number' && Number.isFinite(value)) || [];
+    if (prices.length < 2 || prices[0] <= 0) return [];
+    return [{
+      label: definition.label,
+      color: definition.color,
+      points: prices.map((value) => ({ value: value / prices[0] * 100 })),
+    }];
+  });
+  const bitcoinSeries = assetSeries.find((item) => item.label === 'BTC');
+  if (bitcoinSeries) {
+    const change = bitcoinSeries.points.at(-1).value - 100;
+    dom['asset-trend-value'].textContent = `${change > 0 ? '+' : ''}${change.toFixed(2)}%`;
+    dom['asset-trend-value'].classList.toggle('negative', change < 0);
+    dom['asset-trend-value'].classList.toggle('positive', change >= 0);
+    dom['asset-trend-date'].textContent = 'Bitcoin · seven-day movement';
+  } else {
+    dom['asset-trend-value'].textContent = '—';
+    dom['asset-trend-value'].classList.remove('negative', 'positive');
+    dom['asset-trend-date'].textContent = 'CoinGecko series unavailable';
+  }
+  renderSeriesPlot(dom['asset-trend-chart'], assetSeries, {
+    ariaLabel: 'Seven-day Bitcoin, Ethereum, and Tether price performance indexed to 100',
+    formatAxis: (value) => formatNumber(value, { maximumFractionDigits: 0 }),
+    formatPoint: (value) => `index ${formatNumber(value, { maximumFractionDigits: 2 })}`,
+    emptyMessage: 'Seven-day digital asset history is not available right now.',
+  });
+  dom['asset-trend-legend'].replaceChildren(...assetSeries.map((item, index) => (
+    addChartLegend(item.label, definitions.find((definition) => definition.label === item.label)?.legend || 'accent')
+  )));
+  dom['asset-trend-note'].textContent = 'Global USD prices, each series indexed to 100 at the start of the seven-day window.';
+}
+
+function renderMarketFallbackChart(country) {
+  const bitcoin = state.cryptoData.find((coin) => coin.id === 'bitcoin');
+  const prices = bitcoin?.sparkline_in_7d?.price?.filter((value) => typeof value === 'number' && Number.isFinite(value)) || [];
+  if (prices.length < 2) {
     dom['chart-current'].textContent = '—';
-    dom['chart-change'].textContent = 'Historical series unavailable for this currency.';
-    dom['chart-change'].classList.remove('negative');
-    dom['chart-note'].textContent = 'Frankfurter covers a limited set of ECB reference currencies. Spot FX may still be available above.';
+    dom['chart-change'].textContent = 'ECB FX history is unavailable for this currency.';
+    dom['chart-note'].textContent = 'No market history is available to use as an alternative. The current reference rate remains above.';
     dom['chart-start'].textContent = '—';
     dom['chart-end'].textContent = '—';
-    renderMessage(dom['fx-chart'], `No ${country.currency} history is available for this range.`, null);
+    dom['chart-axis-caption'].textContent = 'HISTORY NOT AVAILABLE';
+    renderMessage(dom['fx-chart'], `No ${country.currency} FX history or recent Bitcoin series is available.`, null);
     dom['chart-legend'].replaceChildren();
     return null;
   }
 
+  const exchangeRate = state.exchangeData?.rates?.[country.currency];
+  const hasLocalRate = typeof exchangeRate === 'number' && Number.isFinite(exchangeRate);
+  const displayCurrency = hasLocalRate ? country.currency : 'USD';
+  const multiplier = hasLocalRate ? exchangeRate : 1;
+  const points = prices.map((price, index) => ({ value: price * multiplier, index }));
+  const change = (points.at(-1).value / points[0].value - 1) * 100;
+  state.rangeDays = 7;
+  dom['range-select'].value = '7';
+  dom['range-select'].disabled = true;
+  dom['currency-chart-title'].textContent = `Bitcoin in ${displayCurrency}`;
+  dom['chart-unit-label'].textContent = `BTC / ${displayCurrency}`;
+  dom['chart-current'].textContent = formatMoney(points.at(-1).value, displayCurrency, 0);
+  dom['chart-change'].textContent = `BTC ${change > 0 ? '+' : ''}${change.toFixed(2)}% over 7 days`;
+  dom['chart-change'].classList.toggle('negative', change < 0);
+  dom['chart-axis-caption'].textContent = 'COINGECKO · BTC 7-DAY SPOT SERIES';
+  dom['chart-note'].textContent = hasLocalRate
+    ? `Frankfurter does not cover ${country.currency}. Bitcoin prices are translated using today's USD/${country.currency} reference; FX movement is not included.`
+    : `Frankfurter does not cover ${country.currency}, and no local conversion is available. Showing Bitcoin in USD instead.`;
+  dom['chart-start'].textContent = '7D AGO';
+  dom['chart-end'].textContent = 'NOW';
+  dom['chart-legend'].replaceChildren(addChartLegend(`BTC · ${displayCurrency}`, 'accent'));
+  renderSeriesPlot(dom['fx-chart'], [{
+    label: `Bitcoin / ${displayCurrency}`,
+    color: 'var(--accent)',
+    points,
+  }], {
+    width: 760,
+    height: 238,
+    showYAxis: false,
+    fillSingle: true,
+    formatPoint: (value) => formatMoney(value, displayCurrency, 0),
+    ariaLabel: `Bitcoin price over seven days shown in ${displayCurrency}`,
+  });
+  return null;
+}
+
+function renderChart(history, compareHistory, country, compareCountry) {
+  const primaryPoints = historyPoints(history, country.currency, state.rangeDays);
+  if (primaryPoints.length < 2) {
+    dom['range-select'].disabled = false;
+    return renderMarketFallbackChart(country);
+  }
+
+  dom['range-select'].disabled = false;
   const comparePoints = state.compareEnabled && compareCountry
     ? historyPoints(compareHistory, compareCountry.currency, state.rangeDays)
     : [];
@@ -935,6 +1200,7 @@ function renderChart(history, compareHistory, country, compareCountry) {
   );
   dom['chart-start'].textContent = primaryPoints[0].date;
   dom['chart-end'].textContent = primaryPoints[primaryPoints.length - 1].date;
+  dom['chart-axis-caption'].textContent = 'DAILY ECB REFERENCE OBSERVATIONS';
 
   const currentPoint = primaryPoints.at(-1);
   const primaryChange = (currentPoint.value / primaryPoints[0].value - 1) * 100;
@@ -1038,7 +1304,10 @@ function renderEventFeed(country, exchange, inflation, gdp, crypto, chart) {
   const items = [];
   const rate = exchange?.rates?.[country.currency];
   if (typeof rate === 'number') {
-    items.push({ tone: chart?.primaryChange > 0 ? 'negative' : 'positive', source: 'FX REFERENCE', text: `USD / ${country.currency} at ${formatNumber(rate, { maximumFractionDigits: rate > 100 ? 2 : 4 })} · ${exchange.time_last_update_utc || 'daily snapshot'}` });
+    const tone = typeof chart?.primaryChange === 'number'
+      ? chart.primaryChange > 0 ? 'negative' : 'positive'
+      : 'neutral';
+    items.push({ tone, source: 'FX REFERENCE', text: `USD / ${country.currency} at ${formatNumber(rate, { maximumFractionDigits: rate > 100 ? 2 : 4 })} · ${exchange.time_last_update_utc || 'daily snapshot'}` });
   }
   if (inflation?.latest) {
     items.push({ tone: inflation.latest.value >= 5 ? 'warning' : 'neutral', source: 'WORLD BANK · CPI', text: `${country.name} inflation ${formatNumber(inflation.latest.value, { maximumFractionDigits: 2 })}% · ${inflation.latest.date} observation` });
@@ -1138,6 +1407,7 @@ async function loadCountryData(country, force = false) {
   const profile = fulfilled(profileRes) ? profileRes.value : null;
   renderCountryDetail(country, profile, fulfilled(populationRes) ? populationRes.value : null, fulfilled(areaRes) ? areaRes.value : null);
   const chart = renderChart(state.fxHistory, state.compareHistory, country, state.compareCountry);
+  renderTrendCards(country, state.inflation, state.gdp, state.cryptoData);
   renderInsights(country, state.inflation, state.cryptoData, chart);
   renderEventFeed(country, state.exchangeData, state.inflation, state.gdp, state.cryptoData, chart);
   setKpiLoading(false);

@@ -19,7 +19,8 @@ Fieldnotes turns public economic data into a responsive, interactive mission-con
 | --- | --- |
 | **Country profile** | Currency, region, capital, population, income class, land area, and reference coordinates |
 | **Market indicators** | USD exchange rate, annual inflation, GDP per capita, and Bitcoin translated to local currency |
-| **Currency history** | 7-, 30-, and 90-day views, with an optional normalized comparison between countries |
+| **Trend cards** | Separate annual inflation and GDP-per-capita histories, plus a seven-day indexed BTC/ETH/USDT market chart |
+| **Currency history** | 7-, 30-, and 90-day ECB reference views, with an optional normalized comparison between countries |
 | **Interactive globe** | Natural Earth country boundaries; click a country, drag to rotate, or re-center on the selection |
 | **Operational tools** | API health and latency, cross-source observations, a pausable event feed, and CSV export |
 | **Two themes** | Black-and-red dark mode and a warm, high-contrast light mode |
@@ -42,7 +43,8 @@ Then open **http://localhost:8000**. If the `py` launcher is unavailable, use `p
 - **Choose a country:** search by name or filter the country list by World Bank region. Selecting a country refreshes the dashboard.
 - **Explore the globe:** drag to rotate; click or keyboard-activate a visible country to select it. Use **Re-center** to bring the current selection back to the middle. Search is available for countries on the far side of the globe.
 - **Compare currencies:** enable **Compare mode** and select another country. Both series are indexed to 100 so their movement can be compared without implying that their absolute rates are equivalent.
-- **Change the history window:** choose 7D, 30D, or 90D above the currency chart.
+- **Change the history window:** choose 7D, 30D, or 90D above the currency chart when the currency is covered by Frankfurter's ECB reference series.
+- **Unsupported FX history:** for currencies outside Frankfurter's coverage, the main chart switches to Bitcoin's seven-day price series. When available, it is translated using today's USD/local-currency reference rate; this is not historical FX data, and the chart labels that limitation.
 - **Refresh or export:** use **Refresh** to request current data or **Export** to download a CSV report for the selected country.
 - **Inspect source health:** expand **API Health** for each source’s response, latency, HTTP status, and cache state.
 - **Switch appearance:** use the theme button in the command bar. The preference is saved in local storage.
@@ -69,7 +71,7 @@ Market and country data refresh automatically every five minutes while the page 
 
 ## Implementation and safety
 
-- **Vanilla frontend:** semantic HTML, responsive CSS, and modular JavaScript; charts and globe are rendered with SVG.
+- **Vanilla frontend:** semantic HTML, responsive CSS, and modular JavaScript; trend charts and the interactive globe are rendered with SVG.
 - **Safer rendering:** API values are added with text nodes and DOM/SVG APIs rather than interpolated into HTML.
 - **Transport and policy:** API requests use HTTPS; the page’s Content Security Policy limits scripts, styles, and connections to the required sources.
 - **Resilience:** independent requests use settled-result handling, timeouts, loading and fallback states, and cache recovery.
