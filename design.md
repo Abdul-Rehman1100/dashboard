@@ -7,7 +7,7 @@ Vanilla HTML, CSS and JavaScript dashboard for exploring public macroeconomic, F
 - Mission-control layout with a responsive Bento grid, a premium black-and-red dark theme and a warm, high-contrast light-mode toggle.
 - Four KPI cards use data-backed sparklines: ECB FX history, World Bank annual indicators and CoinGecko's 7-day market series.
 - The main SVG chart supports 7/30/90-day ranges, native point tooltips and optional normalized currency comparison (both series indexed to 100).
-- The geography panel renders a bundled Natural Earth world-boundary dataset on a rotatable orthographic globe. Click or keyboard-activate a mapped country to update the dashboard; country search remains available.
+- The geography panel loads Natural Earth world boundaries over HTTPS and renders them on a rotatable orthographic globe. Click or keyboard-activate a mapped country to update the dashboard; country search remains available.
 - Automated insights describe cross-source coincidences without claiming causation. The event ticker summarizes source observations and can be paused.
 - API health drawer records HTTP result, latency, request/cache state and endpoint host. CSV export includes current values and observation dates.
 
@@ -21,9 +21,9 @@ Vanilla HTML, CSS and JavaScript dashboard for exploring public macroeconomic, F
 | Frankfurter API | Historical daily USD FX series | ECB reference series; weekends and market holidays omitted |
 | CoinGecko API | BTC, ETH and USDT market prices, 24-hour change and 7-day sparklines | Public market endpoint; may apply fair-use limits |
 | BigDataCloud | Reverse-geocode World Bank country reference coordinates | Public endpoint; geographic context only |
-| Natural Earth | Bundled 1:110m country boundaries for the interactive globe | Public-domain map data; see [Natural Earth](https://www.naturalearthdata.com/) |
+| Natural Earth | 1:110m country boundaries for the interactive globe | Public-domain GeoJSON loaded from the Natural Earth Vector repository; see [Natural Earth](https://www.naturalearthdata.com/) |
 
-API requests use HTTPS and same-origin assets are restricted by the page CSP. Response caching is maintained in memory and localStorage with service-specific TTLs; saved data may be used for up to seven days when a source is unreachable. Free services can change availability and rate policies, so the app does not imply unlimited requests. FX conversions are indicative; macroeconomic observations are not real-time.
+API requests and map boundaries use HTTPS and are restricted to approved hosts by the page CSP. API response caching is maintained in memory and localStorage with service-specific TTLs; saved data may be used for up to seven days when a source is unreachable. Free services can change availability and rate policies, so the app does not imply unlimited requests. FX conversions are indicative; macroeconomic observations are not real-time.
 
 ## Local use
 
