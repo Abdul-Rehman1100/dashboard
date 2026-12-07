@@ -1,27 +1,28 @@
-# Fieldnotes / Economics
+# Fieldnotes / Economic Pulse
 
-A lightweight, client-side economic reference dashboard built with vanilla HTML, CSS and JavaScript.
+Vanilla HTML, CSS and JavaScript dashboard for exploring public macroeconomic, FX and digital-asset signals. No frameworks or charting packages are required.
 
-## Visual direction
+## Interface
 
-- Off-white page, white data surfaces, restrained borders and a single forest-green accent.
-- Editorial serif display type paired with system sans-serif labels and tabular figures.
-- Responsive grid, compact source labels, explicit observation dates and honest empty/error states.
-- CSS-drawn 3D-style globe and an SVG exchange-rate chart; no external charting or 3D libraries.
+- Mission-control layout with a responsive Bento grid, dark Obsidian/Slate default theme and a persistent high-contrast light-mode toggle.
+- Four KPI cards use data-backed sparklines: ECB FX history, World Bank annual indicators and CoinGecko's 7-day market series.
+- The main SVG chart supports 7/30/90-day ranges, native point tooltips and optional normalized currency comparison (both series indexed to 100).
+- Automated insights describe cross-source coincidences without claiming causation. The event ticker summarizes source observations and can be paused.
+- API health drawer records HTTP result, latency, request/cache state and endpoint host. CSV export includes current values and observation dates.
 
-## Public data sources
+## Public data providers
 
-| Provider | Use | Update characteristics |
+| Provider | Dashboard use | Update characteristics |
 | --- | --- | --- |
 | World Bank Indicators API | Country directory, GDP per capita, inflation, population and land area | Annual observations; reporting lags |
-| CountriesNow API | Country-to-currency directory | Public endpoint; browser-cached |
+| CountriesNow API | Country-to-currency directory | Public endpoint |
 | ExchangeRate-API Open Access | USD-based reference rates | Daily update schedule |
-| Frankfurter API | Historical daily USD exchange-rate trend | ECB reference series; weekends and holidays omitted |
-| CoinGecko API | BTC, ETH and USDT market prices and 24-hour change | Public market endpoint; may apply fair-use limits |
-| BigDataCloud | Reverse-geocode World Bank country reference coordinates | Public endpoint; used for nearby geographic context |
+| Frankfurter API | Historical daily USD FX series | ECB reference series; weekends and market holidays omitted |
+| CoinGecko API | BTC, ETH and USDT market prices, 24-hour change and 7-day sparklines | Public market endpoint; may apply fair-use limits |
+| BigDataCloud | Reverse-geocode World Bank country reference coordinates | Public endpoint; geographic context only |
 
-All requests use HTTPS and JSON. Responses are cached in memory to reduce repeat traffic; a browser refresh starts a new session cache. Free public services can change availability and rate policies, so the dashboard shows unavailable states rather than implying guaranteed uptime or unlimited requests. Currency conversions are indicative only, and macroeconomic figures are not real-time.
+Requests use HTTPS and same-origin assets are restricted by the page CSP. Response caching is maintained in memory and localStorage with service-specific TTLs; saved data may be used for up to seven days when a source is unreachable. Free services can change availability and rate policies, so the app does not imply unlimited requests. FX conversions are indicative; macroeconomic observations are not real-time.
 
 ## Local use
 
-Serve this folder over HTTP(S) and open `index.html`. The content security policy in the page permits only the listed data hosts and same-origin assets.
+Serve this folder over HTTP(S) and open `index.html`. The dashboard refreshes market and country data periodically while respecting the client cache.

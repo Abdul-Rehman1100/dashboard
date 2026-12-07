@@ -4,8 +4,17 @@ const API = {
   countries: 'https://countriesnow.space/api/v0.1/countries/currency',
   worldBankCountries: 'https://api.worldbank.org/v2/country?format=json&per_page=300',
   exchangeRates: 'https://open.er-api.com/v6/latest/USD',
-  crypto: 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin%2Cethereum%2Ctether&price_change_percentage=24h',
+  crypto: 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin%2Cethereum%2Ctether&price_change_percentage=24h&sparkline=true',
 };
+
+const SERVICES = [
+  { key: 'worldbank', label: 'World Bank Indicators', host: 'api.worldbank.org', policy: '12h local cache · annual series' },
+  { key: 'countriesnow', label: 'CountriesNow', host: 'countriesnow.space', policy: '24h local cache · directory' },
+  { key: 'exchangerate', label: 'ExchangeRate-API', host: 'open.er-api.com', policy: '30m local cache · daily feed' },
+  { key: 'frankfurter', label: 'Frankfurter · ECB rates', host: 'api.frankfurter.dev', policy: '6h local cache · daily history' },
+  { key: 'coingecko', label: 'CoinGecko Markets', host: 'api.coingecko.com', policy: '3m local cache · fair use' },
+  { key: 'geocode', label: 'BigDataCloud Geocoding', host: 'api.bigdatacloud.net', policy: '24h local cache · geocode' },
+];
 
 const FALLBACK_COUNTRIES = [
   { name: 'Japan', iso2: 'JP', iso3: 'JPN', currency: 'JPY', region: 'East Asia & Pacific', capital: 'Tokyo', lat: 35.6762, lon: 139.6503 },
@@ -24,16 +33,6 @@ const FRANKFURTER_CURRENCIES = new Set([
   'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'USD', 'ZAR',
 ]);
 
-const state = {
-  countries: [],
-  selected: null,
-  controller: null,
-  requestId: 0,
-  exchangeData: null,
-  cryptoData: null,
-};
-
-const cache = new Map();
 const CACHE_TTL = {
   countries: 24 * 60 * 60 * 1000,
   exchangeRates: 30 * 60 * 1000,
@@ -43,14 +42,47 @@ const CACHE_TTL = {
   history: 6 * 60 * 60 * 1000,
 };
 
+const STALE_CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+const cache = new Map();
+const apiHealth = new Map(SERVICES.map((service) => [service.key, {
+  status: 'waiting',
+  httpStatus: null,
+  latency: null,
+  savedAt: null,
+  message: '',
+}]));
+
+const state = {
+  countries: [],
+  selected: null,
+  compareCountry: null,
+  compareEnabled: false,
+  rangeDays: 30,
+  controller: null,
+  requestId: 0,
+  directoryFallback: false,
+  exchangeData: null,
+  cryptoData: [],
+  inflation: null,
+  gdp: null,
+  fxHistory: null,
+  compareHistory: null,
+  tickerPaused: false,
+};
+
 const dom = Object.fromEntries([
-  'status-text', 'updated-at', 'refresh-button', 'region-filter', 'country-search', 'country-options',
-  'country-code', 'country-name', 'country-region', 'capital', 'currency-label', 'population', 'coordinates',
-  'fx-source', 'fx-value', 'fx-foot', 'inflation-value', 'inflation-foot', 'gdp-value', 'gdp-foot',
-  'bitcoin-value', 'bitcoin-foot', 'chart-currency', 'chart-current', 'chart-change', 'fx-chart',
-  'chart-start', 'chart-end', 'chart-note', 'market-currency', 'asset-list', 'market-updated',
-  'globe-point', 'globe-caption', 'geo-region', 'income-level', 'land-area', 'rate-to-code',
-  'rate-to-value', 'rate-list', 'rate-note', 'source-details-button', 'source-details',
+  'country-search', 'country-options', 'region-filter', 'refresh-button', 'export-button', 'theme-toggle',
+  'live-status', 'status-text', 'updated-at', 'country-code', 'country-name', 'country-region',
+  'capital', 'currency-label', 'population', 'fx-source', 'fx-value', 'fx-delta', 'fx-foot', 'fx-sparkline',
+  'inflation-value', 'inflation-delta', 'inflation-foot', 'inflation-sparkline',
+  'gdp-value', 'gdp-delta', 'gdp-foot', 'gdp-sparkline',
+  'bitcoin-value', 'bitcoin-delta', 'bitcoin-foot', 'bitcoin-sparkline',
+  'currency-chart-title', 'chart-current', 'chart-change', 'chart-unit-label',
+  'chart-legend', 'fx-chart', 'chart-start', 'chart-end', 'chart-note', 'range-select',
+  'compare-mode', 'compare-country', 'globe-point', 'globe-caption', 'geo-region', 'income-level',
+  'land-area', 'coordinates', 'geo-locality', 'market-currency', 'asset-list', 'market-updated',
+  'insight-status', 'insight-copy', 'insight-mark', 'insight-body', 'ticker-toggle', 'event-feed', 'feed-country', 'feed-updated',
+  'health-drawer', 'health-dot', 'health-count', 'health-list',
 ].map((id) => [id, document.getElementById(id)]));
 
 function assertHttpsUrl(rawUrl) {
@@ -59,10 +91,55 @@ function assertHttpsUrl(rawUrl) {
   return parsed.toString();
 }
 
-async function fetchJson(url, cacheKey, ttl, signal) {
+function serviceForUrl(url) {
+  const host = new URL(url).hostname;
+  return SERVICES.find((service) => service.host === host);
+}
+
+function recordHealth(service, details) {
+  if (!service) return;
+  apiHealth.set(service.key, { ...apiHealth.get(service.key), ...details });
+  renderHealth();
+}
+
+function readStoredCache(cacheKey) {
+  try {
+    const raw = localStorage.getItem(`fieldnotes-cache:${cacheKey}`);
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || typeof entry.savedAt !== 'number' || !('value' in entry)) return null;
+    return entry;
+  } catch (error) {
+    console.warn('Dashboard cache could not be read.', error);
+    return null;
+  }
+}
+
+function writeStoredCache(cacheKey, entry) {
+  try {
+    localStorage.setItem(`fieldnotes-cache:${cacheKey}`, JSON.stringify(entry));
+  } catch (error) {
+    console.warn('Dashboard cache could not be saved.', error);
+  }
+}
+
+async function fetchJson(url, cacheKey, ttl, signal, force = false) {
   const safeUrl = assertHttpsUrl(url);
-  const cached = cache.get(cacheKey);
-  if (cached && Date.now() - cached.savedAt < ttl) return cached.value;
+  const service = serviceForUrl(safeUrl);
+  const now = Date.now();
+  const memoryEntry = cache.get(cacheKey);
+  const storedEntry = memoryEntry || readStoredCache(cacheKey);
+  if (storedEntry && !force && now - storedEntry.savedAt < ttl) {
+    cache.set(cacheKey, storedEntry);
+    recordHealth(service, {
+      status: 'cached',
+      httpStatus: storedEntry.httpStatus || 200,
+      latency: storedEntry.latency || 0,
+      savedAt: storedEntry.savedAt,
+      message: 'Served from browser cache',
+    });
+    return storedEntry.value;
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -71,16 +148,55 @@ async function fetchJson(url, cacheKey, ttl, signal) {
     if (signal.aborted) controller.abort();
     else signal.addEventListener('abort', onAbort, { once: true });
   }
+  const startedAt = performance.now();
+  recordHealth(service, { status: 'checking', message: 'Request in progress' });
 
   try {
     const response = await fetch(safeUrl, {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error(`Data source returned HTTP ${response.status}.`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const value = await response.json();
-    if (!controller.signal.aborted) cache.set(cacheKey, { value, savedAt: Date.now() });
+    const entry = {
+      value,
+      savedAt: Date.now(),
+      latency: Math.round(performance.now() - startedAt),
+      httpStatus: response.status,
+    };
+    cache.set(cacheKey, entry);
+    writeStoredCache(cacheKey, entry);
+    recordHealth(service, {
+      status: 'ok',
+      httpStatus: response.status,
+      latency: entry.latency,
+      savedAt: entry.savedAt,
+      message: 'Request completed successfully',
+    });
     return value;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const latency = Math.round(performance.now() - startedAt);
+    if (storedEntry && Date.now() - storedEntry.savedAt < STALE_CACHE_MAX_AGE) {
+      const staleEntry = { ...storedEntry, latency: storedEntry.latency || latency };
+      cache.set(cacheKey, staleEntry);
+      recordHealth(service, {
+        status: 'stale',
+        httpStatus: storedEntry.httpStatus || null,
+        latency: staleEntry.latency,
+        savedAt: storedEntry.savedAt,
+        message: 'Network failed; using saved response',
+      });
+      return storedEntry.value;
+    }
+    recordHealth(service, {
+      status: 'error',
+      httpStatus: /^HTTP \d+/.test(error.message) ? Number(error.message.slice(5)) : null,
+      latency,
+      savedAt: null,
+      message: error.message || 'Request failed',
+    });
+    throw error;
   } finally {
     clearTimeout(timeout);
     if (signal) signal.removeEventListener('abort', onAbort);
@@ -90,13 +206,13 @@ async function fetchJson(url, cacheKey, ttl, signal) {
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = String(text);
+  if (text !== undefined && text !== null) node.textContent = String(text);
   return node;
 }
 
-function svgEl(tag, attrs, text) {
+function svgEl(tag, attrs = {}, text) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, String(value));
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
   if (text !== undefined) node.textContent = String(text);
   return node;
 }
@@ -115,15 +231,20 @@ function formatMoney(value, currency, maxDigits = 2) {
       notation: value > 100000000 ? 'compact' : 'standard',
       maximumFractionDigits: maxDigits,
     }).format(value);
-  } catch {
+  } catch (error) {
+    console.warn('Currency formatting fell back to a plain number.', error);
     return `${formatNumber(value, { maximumFractionDigits: maxDigits })} ${currency}`;
   }
 }
 
-function formatCompact(value) {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? formatNumber(value, { notation: 'compact', maximumFractionDigits: 1 })
-    : '—';
+function setStatus(message, isError = false) {
+  dom['status-text'].textContent = message;
+  dom['live-status'].classList.toggle('is-error', isError);
+}
+
+function setDelta(node, message, tone = 'neutral') {
+  node.textContent = message;
+  node.className = `delta-chip${tone === 'neutral' ? '' : ` ${tone}`}`;
 }
 
 function renderMessage(container, message, retry) {
@@ -132,20 +253,63 @@ function renderMessage(container, message, retry) {
   if (retry) {
     const button = el('button', '', 'Retry');
     button.type = 'button';
-    button.addEventListener('click', retry);
+    button.addEventListener('click', () => refreshDashboard(true));
     box.append(button);
   }
   container.replaceChildren(box);
 }
 
-function renderMetricError(valueNode, footNode, message) {
-  valueNode.textContent = '—';
-  footNode.textContent = message;
+function renderHealth() {
+  const rows = SERVICES.map((service) => {
+    const status = apiHealth.get(service.key);
+    const row = el('div', 'health-row');
+    const label = el('div', 'health-service');
+    label.append(el('strong', '', service.label), el('span', '', service.host), el('span', '', service.policy));
+    const health = el('div', `health-stat ${status.status === 'ok' || status.status === 'cached' ? 'ok' : status.status === 'stale' || status.status === 'checking' ? 'warning' : status.status === 'error' ? 'error' : ''}`);
+    const http = status.httpStatus ? `HTTP ${status.httpStatus}` : status.status.toUpperCase();
+    const ageMinutes = status.savedAt ? Math.max(1, Math.round((Date.now() - status.savedAt) / 60000)) : 0;
+    const ageLabel = ageMinutes >= 1440 ? `${Math.floor(ageMinutes / 1440)}d old` : `${ageMinutes}m old`;
+    const latencyLabel = status.latency === null
+      ? '—'
+      : `${status.latency} ms${status.status === 'cached' ? ' · cache' : status.status === 'stale' ? ` · ${ageLabel}` : ''}`;
+    health.append(el('div', '', http), el('div', '', latencyLabel));
+    row.title = status.message || service.label;
+    row.append(label, health);
+    return row;
+  });
+  dom['health-list'].replaceChildren(...rows);
+
+  const values = [...apiHealth.values()];
+  const healthy = values.filter((item) => item.status === 'ok' || item.status === 'cached').length;
+  const pending = values.some((item) => item.status === 'checking' || item.status === 'waiting');
+  const degraded = values.some((item) => item.status === 'error' || item.status === 'stale');
+  dom['health-count'].textContent = `${healthy}/${SERVICES.length} responding${pending ? ' · checking' : ''}`;
+  dom['health-dot'].classList.toggle('is-warning', degraded);
 }
 
-function setStatus(message, isError = false) {
-  dom['status-text'].textContent = message;
-  dom['status-text'].parentElement.classList.toggle('is-error', isError);
+function renderSparkline(container, values, tone = 'cyan') {
+  const clean = values.filter((value) => typeof value === 'number' && Number.isFinite(value));
+  if (clean.length < 2) {
+    container.replaceChildren(el('div', 'sparkline-empty'));
+    return;
+  }
+  const width = 110;
+  const height = 40;
+  const min = Math.min(...clean);
+  const max = Math.max(...clean);
+  const range = max - min || Math.max(Math.abs(max) * .02, .01);
+  const points = clean.map((value, index) => ({
+    x: index * width / (clean.length - 1),
+    y: height - 3 - (value - min) / range * (height - 6),
+  }));
+  const path = points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+  const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none', role: 'presentation' });
+  svg.append(svgEl('path', { d: path, fill: 'none', class: `sparkline-path ${tone}`, 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }));
+  container.replaceChildren(svg);
+}
+
+function parseWorldBank(response) {
+  return Array.isArray(response) && Array.isArray(response[1]) ? response[1] : [];
 }
 
 function makeCountryDirectory(countryData, worldBankRows) {
@@ -154,7 +318,6 @@ function makeCountryDirectory(countryData, worldBankRows) {
     if (!entry || typeof entry !== 'object') continue;
     if (entry.region?.id && entry.region.id !== 'NA' && entry.id) bankByCode.set(entry.id, entry);
   }
-
   const countries = [];
   for (const entry of countryData) {
     if (!entry || typeof entry !== 'object') continue;
@@ -178,7 +341,7 @@ function makeCountryDirectory(countryData, worldBankRows) {
 }
 
 function populateRegions() {
-  const currentRegion = dom['region-filter'].value;
+  const current = dom['region-filter'].value;
   const regions = [...new Set(state.countries.map((country) => country.region).filter(Boolean))].sort();
   const options = [el('option', '', 'All regions')];
   options[0].value = 'all';
@@ -188,10 +351,10 @@ function populateRegions() {
     options.push(option);
   }
   dom['region-filter'].replaceChildren(...options);
-  if (regions.includes(currentRegion)) dom['region-filter'].value = currentRegion;
+  if (regions.includes(current)) dom['region-filter'].value = current;
 }
 
-function populateCountries() {
+function populateCountryOptions(autoSelect = true) {
   const region = dom['region-filter'].value;
   const filtered = state.countries.filter((country) => region === 'all' || country.region === region);
   const options = filtered.map((country) => {
@@ -200,19 +363,26 @@ function populateCountries() {
     return option;
   });
   dom['country-options'].replaceChildren(...options);
-  if (state.selected && filtered.some((country) => country.iso3 === state.selected.iso3)) {
-    dom['country-search'].value = state.selected.name;
-  } else if (filtered.length && state.selected) {
+  if (autoSelect && state.selected && !filtered.some((country) => country.iso3 === state.selected.iso3) && filtered.length) {
     selectCountry(filtered[0]);
   }
 }
 
-function selectCountry(country) {
-  if (!country) return;
-  state.selected = country;
-  dom['country-search'].value = country.name;
-  renderCountryProfile(country);
-  loadCountryData(country);
+function populateCompareOptions() {
+  if (!state.selected) return;
+  const candidates = state.countries.filter((country) => country.iso3 !== state.selected.iso3 && country.currency !== state.selected.currency);
+  const options = candidates.map((country) => {
+    const option = el('option', '', `${country.name} · ${country.currency}`);
+    option.value = country.iso3;
+    return option;
+  });
+  dom['compare-country'].replaceChildren(...options);
+  const preferred = candidates.find((country) => country.iso3 === state.compareCountry?.iso3)
+    || candidates.find((country) => country.iso3 === 'DEU')
+    || candidates[0]
+    || null;
+  state.compareCountry = preferred;
+  if (preferred) dom['compare-country'].value = preferred.iso3;
 }
 
 function renderCountryProfile(country) {
@@ -221,56 +391,41 @@ function renderCountryProfile(country) {
   dom['country-region'].textContent = `${country.region || 'Region unavailable'} · Loading profile…`;
   dom['capital'].textContent = country.capital || '—';
   dom['currency-label'].textContent = `${country.currency || '—'} · ${country.name}`;
-  dom['population'].textContent = country.population ? formatCompact(country.population) : 'Loading…';
+  dom['population'].textContent = country.population ? formatNumber(country.population, { notation: 'compact', maximumFractionDigits: 1 }) : 'Loading…';
+  dom['geo-region'].textContent = country.region || '—';
+  dom['income-level'].textContent = country.incomeLevel || '—';
+  dom['land-area'].textContent = country.area ? `${formatNumber(country.area, { notation: 'compact', maximumFractionDigits: 1 })} km²` : '—';
   dom['coordinates'].textContent = Number.isFinite(country.lat) && Number.isFinite(country.lon)
     ? `${country.lat.toFixed(2)}°, ${country.lon.toFixed(2)}°`
     : 'Unavailable';
-  dom['geo-region'].textContent = country.region || '—';
-  dom['income-level'].textContent = country.incomeLevel || '—';
-  dom['land-area'].textContent = country.area ? `${formatCompact(country.area)} km²` : '—';
-  dom['chart-currency'].textContent = country.currency || '—';
   dom['market-currency'].textContent = country.currency || '—';
-  dom['rate-to-code'].textContent = country.currency || '—';
-
+  dom['currency-chart-title'].textContent = `Dollar against ${country.currency || 'local currency'}`;
+  dom['chart-unit-label'].textContent = `USD / ${country.currency || '—'}`;
+  dom['feed-country'].textContent = country.name.toUpperCase();
   const longitudePosition = Number.isFinite(country.lon) ? Math.max(12, Math.min(82, 50 + country.lon / 180 * 35)) : 66;
   const latitudePosition = Number.isFinite(country.lat) ? Math.max(14, Math.min(82, 50 - country.lat / 90 * 35)) : 38;
-  dom['globe-point'].style.left = `${longitudePosition}%`;
-  dom['globe-point'].style.top = `${latitudePosition}%`;
+  const xSlot = Math.round((longitudePosition - 12) / 70 * 6);
+  const ySlot = Math.round((latitudePosition - 14) / 68 * 6);
+  dom['globe-point'].className = `globe-point x-${xSlot} y-${ySlot}`;
   dom['globe-caption'].textContent = Number.isFinite(country.lat) && Number.isFinite(country.lon)
     ? `${country.lat.toFixed(1)}° / ${country.lon.toFixed(1)}°`
     : 'GLOBAL POSITION';
-
-  renderMetricError(dom['fx-value'], dom['fx-foot'], 'Loading public reference rate…');
-  renderMetricError(dom['inflation-value'], dom['inflation-foot'], 'Loading latest reported observation…');
-  renderMetricError(dom['gdp-value'], dom['gdp-foot'], 'Loading latest reported observation…');
-  renderMetricError(dom['bitcoin-value'], dom['bitcoin-foot'], 'Loading global market price…');
-  dom['chart-current'].textContent = '—';
-  dom['chart-change'].textContent = 'Loading daily reference series…';
-  dom['fx-chart'].replaceChildren(el('div', 'chart-skeleton'));
-  dom['asset-list'].replaceChildren(...[1, 2, 3].map(() => {
-    const row = el('div', 'asset-row skeleton-row');
-    row.append(el('span'), el('i'));
-    return row;
-  }));
-  dom['rate-list'].replaceChildren(...[1, 2, 3].map(() => el('div', 'rate-skeleton')));
 }
 
-function parseWorldBank(response) {
-  return Array.isArray(response) && Array.isArray(response[1]) ? response[1] : [];
+function setKpiLoading(isLoading) {
+  for (const id of ['fx-value', 'inflation-value', 'gdp-value', 'bitcoin-value']) {
+    dom[id].classList.toggle('is-loading', isLoading);
+  }
 }
 
-async function fetchIndicator(country, indicator, signal) {
-  const url = `https://api.worldbank.org/v2/country/${encodeURIComponent(country.iso3)}/indicator/${indicator}?format=json&per_page=10`;
-  const data = await fetchJson(url, `wb:${country.iso3}:${indicator}`, CACHE_TTL.indicator, signal);
-  const rows = parseWorldBank(data);
-  return rows.find((row) => typeof row.value === 'number') || null;
-}
-
-async function fetchProfile(country, signal) {
-  if (!Number.isFinite(country.lat) || !Number.isFinite(country.lon)) throw new Error('Capital coordinates are unavailable.');
-  const query = `latitude=${encodeURIComponent(country.lat)}&longitude=${encodeURIComponent(country.lon)}&localityLanguage=en`;
-  const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?${query}`;
-  return fetchJson(url, `geo:${country.iso3}`, CACHE_TTL.profile, signal);
+function selectCountry(country, force = false) {
+  if (!country || (state.selected?.iso3 === country.iso3 && !force)) return;
+  state.selected = country;
+  dom['country-search'].value = country.name;
+  setKpiLoading(true);
+  renderCountryProfile(country);
+  populateCompareOptions();
+  loadCountryData(country, force);
 }
 
 function previousDaysIso(days) {
@@ -279,99 +434,269 @@ function previousDaysIso(days) {
   return date.toISOString().slice(0, 10);
 }
 
-async function fetchFxHistory(currency, signal) {
+async function fetchIndicator(country, indicator, signal, force) {
+  const url = `https://api.worldbank.org/v2/country/${encodeURIComponent(country.iso3)}/indicator/${indicator}?format=json&per_page=12`;
+  const data = await fetchJson(url, `wb:${country.iso3}:${indicator}`, CACHE_TTL.indicator, signal, force);
+  const rows = parseWorldBank(data)
+    .filter((row) => row && typeof row.value === 'number' && Number.isFinite(row.value))
+    .sort((a, b) => Number(a.date) - Number(b.date));
+  return {
+    latest: rows[rows.length - 1] || null,
+    previous: rows[rows.length - 2] || null,
+    series: rows,
+  };
+}
+
+async function fetchProfile(country, signal, force) {
+  if (!Number.isFinite(country.lat) || !Number.isFinite(country.lon)) throw new Error('Country reference coordinates unavailable.');
+  const query = `latitude=${encodeURIComponent(country.lat)}&longitude=${encodeURIComponent(country.lon)}&localityLanguage=en`;
+  const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?${query}`;
+  return fetchJson(url, `geo:${country.iso3}`, CACHE_TTL.profile, signal, force);
+}
+
+async function fetchFxHistory(currency, days, signal, force) {
   if (!FRANKFURTER_CURRENCIES.has(currency)) return null;
-  const from = previousDaysIso(35);
+  const from = previousDaysIso(days + 5);
   const to = new Date().toISOString().slice(0, 10);
   const url = `https://api.frankfurter.dev/v1/${from}..${to}?from=USD&to=${encodeURIComponent(currency)}`;
-  return fetchJson(url, `fx-history:${currency}:${from}:${to}`, CACHE_TTL.history, signal);
+  return fetchJson(url, `fx-history:${currency}:${from}:${to}`, CACHE_TTL.history, signal, force);
+}
+
+function historyPoints(history, currency, days) {
+  if (!history?.rates) return [];
+  const cutoff = previousDaysIso(days);
+  return Object.entries(history.rates)
+    .filter(([date]) => date >= cutoff)
+    .map(([date, rates]) => ({ date, value: rates[currency] }))
+    .filter((point) => typeof point.value === 'number' && Number.isFinite(point.value))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function updateFx(exchange, country) {
   state.exchangeData = exchange;
-  const currency = country.currency;
-  const rate = exchange?.rates?.[currency];
-  if (typeof rate === 'number') {
-    dom['fx-value'].textContent = formatNumber(rate, { maximumFractionDigits: rate > 100 ? 2 : 4 });
-    dom['fx-foot'].textContent = `USD / ${currency} · updated ${exchange.time_last_update_utc || 'per provider schedule'}`;
-    dom['fx-source'].textContent = 'EXCHANGERATE-API';
-    dom['rate-to-value'].textContent = formatNumber(rate, { maximumFractionDigits: rate > 100 ? 2 : 4 });
-    dom['rate-note'].textContent = `Daily reference rate · next provider update ${exchange.time_next_update_utc || 'not published'}. Not for transaction execution.`;
+  const rate = exchange?.rates?.[country.currency];
+  if (typeof rate !== 'number') {
+    dom['fx-value'].textContent = '—';
+    dom['fx-foot'].textContent = `No USD/${country.currency || 'local'} quote in the reference feed.`;
+    return;
+  }
+  dom['fx-value'].textContent = formatNumber(rate, { maximumFractionDigits: rate > 100 ? 2 : 4 });
+  dom['fx-foot'].textContent = `${country.currency} · updated ${exchange.time_last_update_utc || 'per provider schedule'}`;
+  dom['fx-source'].textContent = 'EXCHANGERATE-API';
+}
 
-    const comparisons = ['EUR', 'GBP', 'JPY'].filter((code) => code !== currency && typeof exchange.rates?.[code] === 'number');
-    dom['rate-list'].replaceChildren(...comparisons.slice(0, 3).map((code) => {
-      const cell = el('div', 'rate-cell');
-      cell.append(el('span', '', code), el('strong', 'number', formatNumber(exchange.rates[code], { maximumFractionDigits: exchange.rates[code] > 100 ? 2 : 4 })));
-      return cell;
-    }));
+function setMetricFailure(valueId, deltaId, footId, message) {
+  dom[valueId].textContent = '—';
+  dom[footId].textContent = message;
+  setDelta(dom[deltaId], 'Unavailable');
+}
+
+function setSeriesDelta(node, latest, previous, mode) {
+  if (!latest || !previous || previous.value === 0) {
+    setDelta(node, 'Annual series');
+    return;
+  }
+  const change = ((latest.value - previous.value) / Math.abs(previous.value)) * 100;
+  if (mode === 'inflation') {
+    const points = latest.value - previous.value;
+    setDelta(node, `${points > 0 ? '+' : ''}${points.toFixed(1)} pp YoY`, points > 0 ? 'negative' : 'positive');
   } else {
-    renderMetricError(dom['fx-value'], dom['fx-foot'], `No USD/${currency || 'local'} quote in the reference feed.`);
-    dom['rate-to-value'].textContent = '—';
-    dom['rate-note'].textContent = 'This currency is not currently listed by the reference-rate source.';
-    renderMessage(dom['rate-list'], 'Reference rates for this currency are unavailable.', null);
+    setDelta(node, `${change > 0 ? '+' : ''}${change.toFixed(1)}% YoY`, change > 0 ? 'positive' : 'negative');
   }
 }
 
-function renderHistory(history, currency) {
-  if (!history || !history.rates) {
-    dom['chart-change'].textContent = 'No daily reference series for this currency.';
-    dom['chart-note'].textContent = 'Frankfurter history is available only for currencies covered by the European Central Bank reference series.';
-    dom['fx-chart'].replaceChildren(el('div', 'state-message', 'No historical reference series for this currency.'));
+function updateMetrics(exchange, coins, inflation, gdp, history, country) {
+  const rate = exchange?.rates?.[country.currency];
+  const fxPoints = historyPoints(history, country.currency, state.rangeDays);
+  if (typeof rate === 'number') {
+    dom['fx-value'].textContent = formatNumber(rate, { maximumFractionDigits: rate > 100 ? 2 : 4 });
+    dom['fx-foot'].textContent = `${country.currency} · updated ${exchange.time_last_update_utc || 'per provider schedule'}`;
+    if (fxPoints.length > 1) {
+      const change = ((fxPoints.at(-1).value - fxPoints[0].value) / fxPoints[0].value) * 100;
+      setDelta(dom['fx-delta'], `${change > 0 ? '+' : ''}${change.toFixed(2)}% USD`, change > 0 ? 'negative' : 'positive');
+      renderSparkline(dom['fx-sparkline'], fxPoints.map((point) => point.value), 'cyan');
+    } else {
+      setDelta(dom['fx-delta'], 'No FX trend');
+      renderSparkline(dom['fx-sparkline'], []);
+    }
+  } else {
+    dom['fx-value'].textContent = '—';
+    dom['fx-foot'].textContent = `No USD/${country.currency} quote in the reference feed.`;
+    setDelta(dom['fx-delta'], 'Unavailable');
+    renderSparkline(dom['fx-sparkline'], []);
+  }
+
+  if (inflation?.latest) {
+    dom['inflation-value'].textContent = `${formatNumber(inflation.latest.value, { maximumFractionDigits: 2 })}%`;
+    dom['inflation-foot'].textContent = `World Bank · ${inflation.latest.date} annual`;
+    setSeriesDelta(dom['inflation-delta'], inflation.latest, inflation.previous, 'inflation');
+    renderSparkline(dom['inflation-sparkline'], inflation.series.map((row) => row.value).slice(-10), 'amber');
+  } else {
+    setMetricFailure('inflation-value', 'inflation-delta', 'inflation-foot', 'Latest annual observation unavailable.');
+    renderSparkline(dom['inflation-sparkline'], []);
+  }
+
+  if (gdp?.latest) {
+    dom['gdp-value'].textContent = formatMoney(gdp.latest.value, 'USD', 0);
+    dom['gdp-foot'].textContent = `World Bank · ${gdp.latest.date} current US dollars`;
+    setSeriesDelta(dom['gdp-delta'], gdp.latest, gdp.previous, 'gdp');
+    renderSparkline(dom['gdp-sparkline'], gdp.series.map((row) => row.value).slice(-10), 'emerald');
+  } else {
+    setMetricFailure('gdp-value', 'gdp-delta', 'gdp-foot', 'Latest annual observation unavailable.');
+    renderSparkline(dom['gdp-sparkline'], []);
+  }
+
+  const bitcoin = coins.find((coin) => coin.id === 'bitcoin');
+  if (bitcoin) {
+    const localRate = rate;
+    const localPrice = typeof localRate === 'number' ? bitcoin.current_price * localRate : null;
+    dom['bitcoin-value'].textContent = localPrice === null
+      ? formatMoney(bitcoin.current_price, 'USD', 0)
+      : formatMoney(localPrice, country.currency, 0);
+    dom['bitcoin-foot'].textContent = localPrice === null
+      ? 'Local conversion unavailable · shown in USD'
+      : `${formatMoney(bitcoin.current_price, 'USD', 0)} spot · indicative conversion`;
+    const change = bitcoin.price_change_percentage_24h;
+    setDelta(dom['bitcoin-delta'], `${change > 0 ? '+' : ''}${formatNumber(change, { maximumFractionDigits: 2 })}% 24H`, change > 0 ? 'positive' : change < 0 ? 'negative' : 'neutral');
+    renderSparkline(dom['bitcoin-sparkline'], bitcoin.sparkline_in_7d?.price || [], change >= 0 ? 'emerald' : 'coral');
+  } else {
+    setMetricFailure('bitcoin-value', 'bitcoin-delta', 'bitcoin-foot', 'Market price unavailable.');
+    renderSparkline(dom['bitcoin-sparkline'], []);
+  }
+}
+
+function addChartLegend(label, colorClass) {
+  const item = el('span', 'legend-item');
+  item.append(el('i', `legend-swatch ${colorClass}`), el('span', '', label));
+  return item;
+}
+
+function renderChart(history, compareHistory, country, compareCountry) {
+  const primaryPoints = historyPoints(history, country.currency, state.rangeDays);
+  if (primaryPoints.length < 2) {
+    dom['chart-current'].textContent = '—';
+    dom['chart-change'].textContent = 'Historical series unavailable for this currency.';
+    dom['chart-change'].classList.remove('negative');
+    dom['chart-note'].textContent = 'Frankfurter covers a limited set of ECB reference currencies. Spot FX may still be available above.';
     dom['chart-start'].textContent = '—';
     dom['chart-end'].textContent = '—';
-    return;
+    renderMessage(dom['fx-chart'], `No ${country.currency} history is available for this range.`, null);
+    dom['chart-legend'].replaceChildren();
+    return null;
   }
 
-  const points = Object.entries(history.rates)
-    .map(([date, rates]) => ({ date, value: rates[currency] }))
-    .filter((point) => typeof point.value === 'number')
-    .sort((a, b) => a.date.localeCompare(b.date));
-  if (points.length < 2) {
-    dom['chart-change'].textContent = 'Not enough observations for a trend.';
-    dom['fx-chart'].replaceChildren(el('div', 'state-message', 'A trend will appear when more reference observations are available.'));
-    return;
+  const comparePoints = state.compareEnabled && compareCountry
+    ? historyPoints(compareHistory, compareCountry.currency, state.rangeDays)
+    : [];
+  const indexed = state.compareEnabled && comparePoints.length > 1;
+  dom['currency-chart-title'].textContent = indexed
+    ? 'Relative currency performance'
+    : `Dollar against ${country.currency}`;
+  const series = [{
+    label: `${country.name} · ${country.currency}`,
+    points: indexed ? primaryPoints.map((point) => ({ ...point, value: point.value / primaryPoints[0].value * 100 })) : primaryPoints,
+    tone: 'primary',
+  }];
+  if (indexed) {
+    series.push({
+      label: `${compareCountry.name} · ${compareCountry.currency}`,
+      points: comparePoints.map((point) => ({ ...point, value: point.value / comparePoints[0].value * 100 })),
+      tone: 'compare',
+    });
   }
 
-  const width = 680;
-  const height = 170;
-  const left = 5;
-  const right = 675;
+  const width = 760;
+  const height = 238;
+  const left = 8;
+  const right = 750;
   const top = 14;
-  const bottom = 150;
-  const values = points.map((point) => point.value);
+  const bottom = 216;
+  const values = series.flatMap((item) => item.points.map((point) => point.value));
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const span = max - min || Math.max(max * 0.02, 0.01);
-  const positions = points.map((point, index) => ({
-    x: left + (right - left) * index / (points.length - 1),
-    y: bottom - (point.value - min) / span * (bottom - top),
-  }));
-  const pathData = positions.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
-  const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none', role: 'presentation', 'aria-hidden': 'true' });
-  for (let index = 0; index < 3; index++) {
-    const y = top + index * (bottom - top) / 2;
-    svg.append(svgEl('line', { x1: left, y1: y, x2: right, y2: y, stroke: '#e8ece7', 'stroke-width': 1 }));
+  const span = max - min || Math.max(Math.abs(max) * .02, .01);
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${width} ${height}`,
+    preserveAspectRatio: 'none',
+    role: 'img',
+    'aria-label': indexed
+      ? `${country.name} and ${compareCountry.name} currency trends indexed to 100`
+      : `One US dollar in ${country.currency} over the selected time range`,
+  });
+  for (let index = 0; index < 4; index++) {
+    const y = top + index * (bottom - top) / 3;
+    svg.append(svgEl('line', { x1: left, y1: y, x2: right, y2: y, stroke: 'var(--chart-grid)', 'stroke-width': 1 }));
   }
-  const area = `${pathData} L${right},${bottom} L${left},${bottom} Z`;
-  svg.append(svgEl('path', { d: area, fill: '#e8f1e9', opacity: .8 }));
-  svg.append(svgEl('path', { d: pathData, fill: 'none', stroke: '#2f6848', 'stroke-width': 2.2, 'vector-effect': 'non-scaling-stroke', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-  const last = positions[positions.length - 1];
-  svg.append(svgEl('circle', { cx: last.x, cy: last.y, r: 4, fill: '#fff', stroke: '#2f6848', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }));
-  dom['fx-chart'].replaceChildren(svg);
-  dom['chart-current'].textContent = formatNumber(points[points.length - 1].value, { maximumFractionDigits: points[points.length - 1].value > 100 ? 2 : 4 });
 
-  const change = ((points[points.length - 1].value - points[0].value) / points[0].value) * 100;
-  const direction = change > 0 ? 'stronger' : change < 0 ? 'weaker' : 'unchanged';
-  dom['chart-change'].textContent = `USD ${Math.abs(change).toFixed(2)}% ${direction} vs. first observation`;
-  dom['chart-start'].textContent = points[0].date;
-  dom['chart-end'].textContent = points[points.length - 1].date;
-  dom['chart-note'].textContent = `USD / ${currency} · ${points.length} daily ECB reference observations. Weekends and market holidays are omitted.`;
+  const rendered = [];
+  for (const item of series) {
+    const points = item.points.map((point, index) => ({
+      ...point,
+      x: left + (right - left) * index / Math.max(item.points.length - 1, 1),
+      y: bottom - (point.value - min) / span * (bottom - top),
+    }));
+    const path = points.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+    if (item.tone === 'primary') {
+      svg.append(svgEl('path', { d: `${path} L${right},${bottom} L${left},${bottom} Z`, fill: 'var(--chart-fill)' }));
+    }
+    svg.append(svgEl('path', {
+      d: path,
+      fill: 'none',
+      stroke: item.tone === 'primary' ? 'var(--cyan)' : 'var(--amber)',
+      'stroke-width': item.tone === 'primary' ? 2.4 : 1.8,
+      'vector-effect': 'non-scaling-stroke',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    }));
+    const interval = Math.max(1, Math.floor(points.length / 18));
+    points.forEach((point, index) => {
+      if (index % interval !== 0 && index !== points.length - 1) return;
+      const dot = svgEl('circle', {
+        cx: point.x,
+        cy: point.y,
+        r: index === points.length - 1 ? 3.2 : 2,
+        fill: item.tone === 'primary' ? 'var(--cyan)' : 'var(--amber)',
+        stroke: 'var(--surface)',
+        'stroke-width': 1.5,
+      });
+      dot.append(svgEl('title', {}, `${point.date}: ${item.label} ${formatNumber(point.value, { maximumFractionDigits: 4 })}`));
+      svg.append(dot);
+    });
+    rendered.push({ ...item, points });
+  }
+
+  dom['fx-chart'].replaceChildren(svg);
+  dom['chart-legend'].replaceChildren(
+    addChartLegend(indexed ? `${country.name} · indexed` : `USD / ${country.currency}`, 'primary'),
+    ...(indexed ? [addChartLegend(`${compareCountry.name} · indexed`, 'compare')] : [])
+  );
+  dom['chart-start'].textContent = primaryPoints[0].date;
+  dom['chart-end'].textContent = primaryPoints[primaryPoints.length - 1].date;
+
+  const currentPoint = primaryPoints.at(-1);
+  const primaryChange = (currentPoint.value / primaryPoints[0].value - 1) * 100;
+  dom['chart-current'].textContent = indexed
+    ? `100 → ${formatNumber(currentPoint.value / primaryPoints[0].value * 100, { maximumFractionDigits: 2 })}`
+    : formatNumber(currentPoint.value, { maximumFractionDigits: currentPoint.value > 100 ? 2 : 4 });
+  if (indexed) {
+    const compareChange = (comparePoints.at(-1).value / comparePoints[0].value - 1) * 100;
+    dom['chart-change'].textContent = `${country.currency} ${primaryChange > 0 ? '+' : ''}${primaryChange.toFixed(2)}% · ${compareCountry.currency} ${compareChange > 0 ? '+' : ''}${compareChange.toFixed(2)}%`;
+    dom['chart-unit-label'].textContent = 'INDEXED TO 100';
+    dom['chart-note'].textContent = 'Each series starts at 100; relative change is comparable, not absolute FX value. Daily ECB reference observations.';
+  } else {
+    dom['chart-change'].textContent = `USD ${Math.abs(primaryChange).toFixed(2)}% ${primaryChange > 0 ? 'stronger' : primaryChange < 0 ? 'weaker' : 'unchanged'} over ${state.rangeDays} days`;
+    dom['chart-unit-label'].textContent = `USD / ${country.currency}`;
+    dom['chart-note'].textContent = state.compareEnabled && compareCountry
+      ? `${compareCountry.currency} comparison history is unavailable; showing ${country.currency} alone. Frankfurter ECB daily references.`
+      : `Frankfurter · ${primaryPoints.length} daily ECB reference observations. Weekends and market holidays are omitted.`;
+  }
+  dom['chart-change'].classList.toggle('negative', primaryChange > 0);
+  return { primaryChange, comparePoints, primaryPoints, indexed, rendered };
 }
 
 function renderCrypto(coins, exchange, country) {
   if (!Array.isArray(coins) || !coins.length) {
-    renderMessage(dom['asset-list'], 'Market data is currently unavailable.', refreshDashboard);
-    renderMetricError(dom['bitcoin-value'], dom['bitcoin-foot'], 'CoinGecko market feed unavailable.');
+    renderMessage(dom['asset-list'], 'Market data unavailable. Retry the feed.', true);
     return;
   }
   const localRate = exchange?.rates?.[country.currency];
@@ -384,130 +709,194 @@ function renderCrypto(coins, exchange, country) {
     nameWrap.append(el('span', 'asset-name', coin.name || code), el('span', 'asset-code', code));
     const quote = el('div', 'asset-quote');
     const localPrice = typeof localRate === 'number' ? coin.current_price * localRate : null;
+    const change = Number(coin.price_change_percentage_24h) || 0;
     quote.append(
       el('span', 'asset-price', localPrice === null ? `${formatMoney(coin.current_price, 'USD')} · USD` : formatMoney(localPrice, country.currency)),
-      el('span', `asset-change ${coin.price_change_percentage_24h >= 0 ? 'positive' : 'negative'}`, `${coin.price_change_percentage_24h >= 0 ? '+' : ''}${formatNumber(coin.price_change_percentage_24h, { maximumFractionDigits: 2 })}% · 24H`)
+      el('span', `asset-change ${change >= 0 ? 'positive' : 'negative'}`, `${change >= 0 ? '+' : ''}${formatNumber(change, { maximumFractionDigits: 2 })}% · 24H`)
     );
     row.append(main, quote);
     return row;
   });
   dom['asset-list'].replaceChildren(...rows);
-
-  const bitcoin = coins.find((coin) => coin.id === 'bitcoin');
-  if (bitcoin && typeof localRate === 'number') {
-    dom['bitcoin-value'].textContent = formatMoney(bitcoin.current_price * localRate, country.currency, 0);
-    dom['bitcoin-foot'].textContent = `${formatMoney(bitcoin.current_price, 'USD', 0)} spot · converted at daily USD/${country.currency} rate`;
-  } else if (bitcoin) {
-    dom['bitcoin-value'].textContent = formatMoney(bitcoin.current_price, 'USD', 0);
-    dom['bitcoin-foot'].textContent = `Local currency conversion unavailable · ${formatMoney(bitcoin.current_price, 'USD', 0)} global spot`;
-  }
   const latest = coins.map((coin) => coin.last_updated).filter(Boolean).sort().pop();
-  dom['market-updated'].textContent = latest ? new Date(latest).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }) : 'LATEST';
+  dom['market-updated'].textContent = latest
+    ? new Date(latest).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' })
+    : 'LATEST';
 }
 
-function renderCountryDetail(country, profile, populationRow, areaRow) {
-  if (populationRow?.value) country.population = populationRow.value;
-  if (areaRow?.value) country.area = areaRow.value;
-  dom['population'].textContent = country.population ? formatCompact(country.population) : 'Not reported';
-  dom['land-area'].textContent = country.area ? `${formatCompact(country.area)} km²` : 'Not reported';
-  const locality = profile?.city || profile?.locality || country.capital;
+function renderCountryDetail(country, profile, population, area) {
+  if (population?.latest?.value) country.population = population.latest.value;
+  if (area?.latest?.value) country.area = area.latest.value;
+  dom['population'].textContent = country.population ? formatNumber(country.population, { notation: 'compact', maximumFractionDigits: 1 }) : 'Not reported';
+  dom['land-area'].textContent = country.area ? `${formatNumber(country.area, { notation: 'compact', maximumFractionDigits: 1 })} km²` : 'Not reported';
+  const locality = profile?.city || profile?.locality;
   const subregion = profile?.principalSubdivision;
-  const location = [locality, subregion, country.region].filter(Boolean).join(' · ');
-  dom['country-region'].textContent = location || 'Geographic profile unavailable';
-  dom['geo-region'].textContent = country.region || 'Not reported';
-  if (profile?.countryCode && profile.countryCode !== country.iso2) {
-    dom['country-region'].textContent = `${country.region || 'Region'} · capital geocode returned ${profile.countryCode}`;
-  }
+  dom['geo-locality'].textContent = locality
+    ? `Reference point near ${[locality, subregion].filter(Boolean).join(', ')}. Coordinates are illustrative country references, not city-centre GPS.`
+    : 'Coordinates are World Bank country reference points; the globe is illustrative.';
+  dom['country-region'].textContent = `${country.region || 'Region unavailable'} · ${country.incomeLevel || 'Income class unavailable'}`;
 }
 
-async function loadCountryData(country) {
+function renderInsights(country, inflation, crypto, fxResult) {
+  const inflationValue = inflation?.latest?.value;
+  const bitcoin = crypto.find((coin) => coin.id === 'bitcoin');
+  const cryptoChange = bitcoin?.price_change_percentage_24h;
+  const fxChange = fxResult?.primaryChange;
+  const currency = country.currency;
+  let tone = 'ANALYTICAL READ';
+  let toneClass = '';
+  let insight;
+
+  if (typeof inflationValue === 'number' && inflationValue >= 5 && typeof fxChange === 'number' && fxChange > 1) {
+    tone = 'COST PRESSURE WATCH';
+    toneClass = 'warning';
+    insight = `${country.name} reports ${inflationValue.toFixed(1)}% annual inflation while the USD gained ${fxChange.toFixed(2)}% against ${currency} over ${state.rangeDays} days. These concurrent signals may matter for import costs; they do not establish causation.`;
+  } else if (typeof fxChange === 'number' && typeof cryptoChange === 'number') {
+    const fxDirection = fxChange > 0 ? 'strengthened' : fxChange < 0 ? 'weakened' : 'was broadly unchanged';
+    const btcDirection = cryptoChange > 0 ? 'rose' : cryptoChange < 0 ? 'fell' : 'was broadly unchanged';
+    const inflationCopy = typeof inflationValue === 'number' ? ` Annual inflation was ${inflationValue.toFixed(1)}% in ${inflation.latest.date}.` : '';
+    insight = `Over ${state.rangeDays} days the USD ${fxDirection} ${Math.abs(fxChange).toFixed(2)}% against ${currency}; Bitcoin ${btcDirection} ${Math.abs(cryptoChange).toFixed(2)}% in its 24-hour window.${inflationCopy} Timeframes differ; read these as context, not a causal link.`;
+  } else if (typeof inflationValue === 'number') {
+    tone = 'MACRO SNAPSHOT';
+    insight = `${country.name}'s latest reported consumer inflation is ${inflationValue.toFixed(2)}% (${inflation.latest.date}). FX and market signals are shown alongside this annual observation for context.`;
+  } else {
+    tone = 'SIGNALS LOADING';
+    insight = 'Waiting for at least two independent data sources before writing a cross-market observation.';
+  }
+  dom['insight-status'].textContent = tone;
+  dom['insight-status'].className = `insight-status ${toneClass}`;
+  dom['insight-mark'].className = `insight-mark ${toneClass}`;
+  dom['insight-body'].className = `insight-body ${toneClass}`;
+  dom['insight-copy'].textContent = insight;
+}
+
+function renderEventFeed(country, exchange, inflation, gdp, crypto, chart) {
+  const now = new Date();
+  const items = [];
+  const rate = exchange?.rates?.[country.currency];
+  if (typeof rate === 'number') {
+    items.push({ tone: chart?.primaryChange > 0 ? 'negative' : 'positive', source: 'FX REFERENCE', text: `USD / ${country.currency} at ${formatNumber(rate, { maximumFractionDigits: rate > 100 ? 2 : 4 })} · ${exchange.time_last_update_utc || 'daily snapshot'}` });
+  }
+  if (inflation?.latest) {
+    items.push({ tone: inflation.latest.value >= 5 ? 'warning' : 'neutral', source: 'WORLD BANK · CPI', text: `${country.name} inflation ${formatNumber(inflation.latest.value, { maximumFractionDigits: 2 })}% · ${inflation.latest.date} observation` });
+  }
+  if (gdp?.latest) {
+    items.push({ tone: 'positive', source: 'WORLD BANK · GDP', text: `GDP per capita ${formatMoney(gdp.latest.value, 'USD', 0)} · ${gdp.latest.date} observation` });
+  }
+  const bitcoin = crypto.find((coin) => coin.id === 'bitcoin');
+  if (bitcoin) {
+    const change = Number(bitcoin.price_change_percentage_24h) || 0;
+    items.push({ tone: change >= 0 ? 'positive' : 'negative', source: 'COINGECKO · BTC', text: `Bitcoin ${change >= 0 ? 'up' : 'down'} ${Math.abs(change).toFixed(2)}% over 24 hours · global market` });
+  }
+  if (!items.length) {
+    const empty = el('li', 'event-item', 'No source events to display yet.');
+    dom['event-feed'].replaceChildren(empty);
+    return;
+  }
+
+  const makeItem = (item) => {
+    const row = el('li', 'event-item');
+    row.dataset.tone = item.tone;
+    row.append(el('span', 'event-time', `${item.source} · ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`));
+    row.append(el('span', 'event-text', item.text));
+    return row;
+  };
+  const rows = items.map(makeItem);
+  const duplicateRows = items.map((item) => {
+    const row = makeItem(item);
+    row.setAttribute('aria-hidden', 'true');
+    return row;
+  });
+  dom['event-feed'].replaceChildren(...rows, ...duplicateRows);
+  dom['event-feed'].classList.toggle('is-paused', state.tickerPaused);
+  dom['feed-updated'].textContent = `UPDATED ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+async function loadCountryData(country, force = false) {
   if (state.controller) state.controller.abort();
   const controller = new AbortController();
   state.controller = controller;
   const requestId = ++state.requestId;
   const { signal } = controller;
+  setStatus(`SYNCING ${country.name.toUpperCase()}`);
 
-  setStatus(`Updating ${country.name} indicators`);
-  const tasks = await Promise.allSettled([
-    fetchJson(API.exchangeRates, 'exchangeRates:USD', CACHE_TTL.exchangeRates, signal),
-    fetchJson(API.crypto, 'crypto:market', CACHE_TTL.crypto, signal),
-    fetchIndicator(country, 'FP.CPI.TOTL.ZG', signal),
-    fetchIndicator(country, 'NY.GDP.PCAP.CD', signal),
-    fetchIndicator(country, 'SP.POP.TOTL', signal),
-    fetchIndicator(country, 'AG.LND.TOTL.K2', signal),
-    fetchProfile(country, signal),
-    fetchFxHistory(country.currency, signal),
-  ]);
+  const requests = [
+    fetchJson(API.exchangeRates, 'exchangeRates:USD', CACHE_TTL.exchangeRates, signal, force),
+    fetchJson(API.crypto, 'crypto:market', CACHE_TTL.crypto, signal, force),
+    fetchIndicator(country, 'FP.CPI.TOTL.ZG', signal, force),
+    fetchIndicator(country, 'NY.GDP.PCAP.CD', signal, force),
+    fetchIndicator(country, 'SP.POP.TOTL', signal, force),
+    fetchIndicator(country, 'AG.LND.TOTL.K2', signal, force),
+    fetchProfile(country, signal, force),
+    fetchFxHistory(country.currency, state.rangeDays, signal, force),
+  ];
+  if (state.compareEnabled && state.compareCountry) {
+    requests.push(fetchFxHistory(state.compareCountry.currency, state.rangeDays, signal, force));
+  } else {
+    requests.push(Promise.resolve(null));
+  }
+  const results = await Promise.allSettled(requests);
   if (signal.aborted || requestId !== state.requestId) return;
 
-  const [exchangeRes, cryptoRes, inflationRes, gdpRes, populationRes, areaRes, profileRes, historyRes] = tasks;
-  const ok = (result) => result.status === 'fulfilled';
+  const [exchangeRes, cryptoRes, inflationRes, gdpRes, populationRes, areaRes, profileRes, historyRes, compareHistoryRes] = results;
+  const fulfilled = (result) => result.status === 'fulfilled';
+  state.exchangeData = fulfilled(exchangeRes) ? exchangeRes.value : null;
+  state.cryptoData = fulfilled(cryptoRes) && Array.isArray(cryptoRes.value) ? cryptoRes.value : [];
+  state.inflation = fulfilled(inflationRes) ? inflationRes.value : null;
+  state.gdp = fulfilled(gdpRes) ? gdpRes.value : null;
+  state.fxHistory = fulfilled(historyRes) ? historyRes.value : null;
+  state.compareHistory = fulfilled(compareHistoryRes) ? compareHistoryRes.value : null;
 
-  if (ok(exchangeRes)) {
-    state.exchangeData = exchangeRes.value;
-    updateFx(exchangeRes.value, country);
+  if (!fulfilled(exchangeRes)) {
+    dom['fx-value'].textContent = '—';
+    dom['fx-foot'].textContent = 'Reference-rate feed unavailable.';
+    setDelta(dom['fx-delta'], 'Unavailable');
+    renderSparkline(dom['fx-sparkline'], []);
+  }
+  if (!fulfilled(cryptoRes)) {
+    renderMessage(dom['asset-list'], 'Market data unavailable. Try refresh.', true);
+    setMetricFailure('bitcoin-value', 'bitcoin-delta', 'bitcoin-foot', 'Market data unavailable.');
+    renderSparkline(dom['bitcoin-sparkline'], []);
   } else {
-    renderMetricError(dom['fx-value'], dom['fx-foot'], 'Reference-rate feed unavailable. Try refreshing.');
-    renderMessage(dom['rate-list'], 'Reference-rate feed unavailable.', refreshDashboard);
-    dom['rate-to-value'].textContent = '—';
-    dom['rate-note'].textContent = 'The public reference-rate feed could not be reached.';
+    renderCrypto(state.cryptoData, state.exchangeData, country);
+  }
+  if (!fulfilled(inflationRes)) {
+    state.inflation = null;
+    setMetricFailure('inflation-value', 'inflation-delta', 'inflation-foot', 'World Bank observation unavailable.');
+    renderSparkline(dom['inflation-sparkline'], []);
+  }
+  if (!fulfilled(gdpRes)) {
+    state.gdp = null;
+    setMetricFailure('gdp-value', 'gdp-delta', 'gdp-foot', 'World Bank observation unavailable.');
+    renderSparkline(dom['gdp-sparkline'], []);
   }
 
-  if (ok(cryptoRes)) {
-    state.cryptoData = cryptoRes.value;
-    renderCrypto(cryptoRes.value, ok(exchangeRes) ? exchangeRes.value : null, country);
-  } else {
-    renderMetricError(dom['bitcoin-value'], dom['bitcoin-foot'], 'CoinGecko market feed unavailable.');
-    renderMessage(dom['asset-list'], 'Market data feed unavailable. Try refreshing.', refreshDashboard);
-  }
+  updateMetrics(state.exchangeData, state.cryptoData, state.inflation, state.gdp, state.fxHistory, country);
+  const profile = fulfilled(profileRes) ? profileRes.value : null;
+  renderCountryDetail(country, profile, fulfilled(populationRes) ? populationRes.value : null, fulfilled(areaRes) ? areaRes.value : null);
+  const chart = renderChart(state.fxHistory, state.compareHistory, country, state.compareCountry);
+  renderInsights(country, state.inflation, state.cryptoData, chart);
+  renderEventFeed(country, state.exchangeData, state.inflation, state.gdp, state.cryptoData, chart);
+  setKpiLoading(false);
 
-  if (ok(inflationRes) && inflationRes.value) {
-    const record = inflationRes.value;
-    dom['inflation-value'].textContent = `${formatNumber(record.value, { maximumFractionDigits: 2 })}%`;
-    dom['inflation-foot'].textContent = `World Bank · ${record.date} annual observation`;
-  } else {
-    renderMetricError(dom['inflation-value'], dom['inflation-foot'], 'Latest annual observation unavailable.');
-  }
-
-  if (ok(gdpRes) && gdpRes.value) {
-    const record = gdpRes.value;
-    dom['gdp-value'].textContent = formatMoney(record.value, 'USD', 0);
-    dom['gdp-foot'].textContent = `World Bank · ${record.date} current US dollars per person`;
-  } else {
-    renderMetricError(dom['gdp-value'], dom['gdp-foot'], 'Latest annual observation unavailable.');
-  }
-
-  const population = ok(populationRes) ? populationRes.value : null;
-  const area = ok(areaRes) ? areaRes.value : null;
-  if (ok(profileRes)) renderCountryDetail(country, profileRes.value, population, area);
-  else renderCountryDetail(country, null, population, area);
-
-  if (ok(historyRes)) renderHistory(historyRes.value, country.currency);
-  else {
-    dom['chart-change'].textContent = 'Daily reference series unavailable.';
-    dom['chart-note'].textContent = 'Frankfurter history could not be reached. The spot reference above may still be available.';
-    renderMessage(dom['fx-chart'], 'Historical FX series unavailable. Try refreshing.', refreshDashboard);
-  }
-
-  const failures = tasks.filter((result) => result.status === 'rejected').length;
-  const now = new Date();
-  dom['updated-at'].textContent = `Updated ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  setStatus(failures ? `${country.name} · some sources unavailable` : `${country.name} · public data connected`, failures > 0);
+  const rejected = results.filter((result) => result.status === 'rejected').length;
+  const stale = [...apiHealth.values()].some((item) => item.status === 'stale');
+  const updated = new Date();
+  dom['updated-at'].textContent = `SYNC ${updated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  setStatus(
+    rejected ? `${country.name.toUpperCase()} · DEGRADED` : stale || state.directoryFallback ? `${country.name.toUpperCase()} · CACHED FALLBACK` : `${country.name.toUpperCase()} · LIVE`,
+    rejected > 0 || stale || state.directoryFallback
+  );
 }
 
-function refreshDashboard() {
-  if (state.selected) loadCountryData(state.selected);
-  else bootDashboard();
-}
-
-async function bootDashboard() {
-  setStatus('Loading public country directory');
+async function bootDashboard(force = false) {
+  setStatus('LOADING COUNTRY DIRECTORY');
   dom['country-search'].disabled = true;
   dom['region-filter'].disabled = true;
 
   const results = await Promise.allSettled([
-    fetchJson(API.countries, 'countries:currency', CACHE_TTL.countries),
-    fetchJson(API.worldBankCountries, 'worldbank:countries', CACHE_TTL.countries),
+    fetchJson(API.countries, 'countries:currency', CACHE_TTL.countries, null, force),
+    fetchJson(API.worldBankCountries, 'worldbank:countries', CACHE_TTL.countries, null, force),
   ]);
   const countryResult = results[0];
   const bankResult = results[1];
@@ -516,51 +905,132 @@ async function bootDashboard() {
     : [];
   const bankRows = bankResult.status === 'fulfilled' ? parseWorldBank(bankResult.value) : [];
   const discovered = makeCountryDirectory(directoryData, bankRows);
-
-  if (discovered.length) {
-    state.countries = discovered;
-  } else {
-    state.countries = FALLBACK_COUNTRIES.slice();
-    setStatus('Country directory unavailable · using a small offline selection', true);
-  }
-
+  state.directoryFallback = discovered.length === 0;
+  state.countries = discovered.length ? discovered : FALLBACK_COUNTRIES.slice();
   dom['country-search'].disabled = false;
   dom['region-filter'].disabled = false;
   populateRegions();
-  populateCountries();
+  populateCountryOptions();
 
-  const defaultCountry = state.countries.find((country) => country.iso3 === 'JPN') || state.countries[0];
-  if (defaultCountry) {
+  const preferred = state.countries.find((country) => country.iso3 === 'JPN') || state.countries[0];
+  if (preferred) {
+    const compare = state.countries.find((country) => country.iso3 === 'DEU') || state.countries.find((country) => country.currency !== preferred.currency);
+    state.compareCountry = compare || null;
     dom['region-filter'].value = 'all';
-    populateCountries();
-    selectCountry(defaultCountry);
+    populateCountryOptions();
+    selectCountry(preferred);
+  } else {
+    setStatus('NO COUNTRY DATA AVAILABLE', true);
   }
 }
 
-dom['region-filter'].addEventListener('change', populateCountries);
-dom['country-search'].addEventListener('change', () => {
+async function refreshDashboard(force = true) {
+  if (state.selected) await loadCountryData(state.selected, force);
+  else await bootDashboard(force);
+}
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const isDark = theme === 'dark';
+  dom['theme-toggle'].setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+  document.querySelector('meta[name="theme-color"]').content = isDark ? '#090d16' : '#f3f6fa';
+  try {
+    localStorage.setItem('fieldnotes-theme', theme);
+  } catch (error) {
+    console.warn('Theme preference could not be saved.', error);
+  }
+}
+
+function downloadCsv() {
+  const country = state.selected;
+  if (!country) {
+    setStatus('NO COUNTRY SELECTED TO EXPORT', true);
+    return;
+  }
+  const exchange = state.exchangeData;
+  const rate = exchange?.rates?.[country.currency];
+  const bitcoin = state.cryptoData.find((coin) => coin.id === 'bitcoin');
+  const rows = [
+    ['Fieldnotes economic pulse', 'Value', 'Unit', 'Source', 'Observation'],
+    ['Country', country.name, '', 'World Bank / CountriesNow', country.iso3],
+    ['Region', country.region, '', 'World Bank', ''],
+    ['Currency', country.currency, '', 'CountriesNow', ''],
+    ['USD reference rate', rate ?? '', `${country.currency} per USD`, 'ExchangeRate-API Open Access', exchange?.time_last_update_utc || ''],
+    ['Inflation', state.inflation?.latest?.value ?? '', '%', 'World Bank', state.inflation?.latest?.date || ''],
+    ['GDP per capita', state.gdp?.latest?.value ?? '', 'current USD', 'World Bank', state.gdp?.latest?.date || ''],
+    ['Bitcoin spot', bitcoin?.current_price ?? '', 'USD', 'CoinGecko', bitcoin?.last_updated || ''],
+    ['Bitcoin 24h change', bitcoin?.price_change_percentage_24h ?? '', '%', 'CoinGecko', '24 hour window'],
+    ['Exported at', new Date().toISOString(), '', 'Fieldnotes', ''],
+  ];
+  const csv = rows.map((row) => row.map((field) => `"${String(field).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = el('a');
+  link.href = url;
+  link.download = `fieldnotes-${country.iso3.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function onCountrySearch() {
   const query = dom['country-search'].value.trim().toLocaleLowerCase();
   const country = state.countries.find((item) => item.name.toLocaleLowerCase() === query);
-  if (country) {
-    if (dom['region-filter'].value !== 'all' && country.region !== dom['region-filter'].value) {
-      dom['region-filter'].value = country.region;
-      populateCountries();
-    }
-    selectCountry(country);
-  } else {
+  if (!country) {
     dom['country-search'].value = state.selected?.name || '';
-    setStatus('Choose a country from the available list', true);
+    setStatus('SELECT A COUNTRY FROM THE LIST', true);
+    return;
   }
-});
+  if (dom['region-filter'].value !== 'all' && country.region !== dom['region-filter'].value) {
+    dom['region-filter'].value = country.region;
+    populateCountryOptions(false);
+  }
+  selectCountry(country);
+}
+
+dom['region-filter'].addEventListener('change', populateCountryOptions);
+dom['country-search'].addEventListener('change', onCountrySearch);
 dom['country-search'].addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') dom['country-search'].dispatchEvent(new Event('change'));
+  if (event.key === 'Enter') onCountrySearch();
 });
-dom['refresh-button'].addEventListener('click', refreshDashboard);
-dom['source-details-button'].addEventListener('click', () => {
-  const expanded = dom['source-details-button'].getAttribute('aria-expanded') === 'true';
-  dom['source-details-button'].setAttribute('aria-expanded', String(!expanded));
-  dom['source-details'].hidden = expanded;
-  dom['source-details-button'].lastElementChild.textContent = expanded ? '+' : '−';
+dom['refresh-button'].addEventListener('click', () => refreshDashboard(true));
+dom['export-button'].addEventListener('click', downloadCsv);
+dom['theme-toggle'].addEventListener('click', () => {
+  setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+});
+dom['range-select'].addEventListener('change', () => {
+  state.rangeDays = Number(dom['range-select'].value) || 30;
+  if (state.selected) loadCountryData(state.selected);
+});
+dom['compare-mode'].addEventListener('change', () => {
+  state.compareEnabled = dom['compare-mode'].checked;
+  dom['compare-country'].disabled = !state.compareEnabled || !state.compareCountry;
+  if (state.selected) loadCountryData(state.selected);
+});
+dom['compare-country'].addEventListener('change', () => {
+  state.compareCountry = state.countries.find((country) => country.iso3 === dom['compare-country'].value) || null;
+  if (state.selected && state.compareEnabled) loadCountryData(state.selected);
+});
+dom['ticker-toggle'].addEventListener('click', () => {
+  state.tickerPaused = !state.tickerPaused;
+  dom['event-feed'].classList.toggle('is-paused', state.tickerPaused);
+  dom['ticker-toggle'].textContent = state.tickerPaused ? 'Resume' : 'Pause';
+  dom['ticker-toggle'].setAttribute('aria-pressed', String(state.tickerPaused));
 });
 
+try {
+  const savedTheme = localStorage.getItem('fieldnotes-theme');
+  if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
+} catch (error) {
+  console.warn('Saved theme preference could not be read.', error);
+}
+const initialTheme = document.documentElement.dataset.theme;
+dom['theme-toggle'].setAttribute('aria-label', initialTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+document.querySelector('meta[name="theme-color"]').content = initialTheme === 'dark' ? '#090d16' : '#f3f6fa';
+
+renderHealth();
 bootDashboard();
+window.setInterval(() => {
+  if (state.selected && document.visibilityState === 'visible') loadCountryData(state.selected);
+}, 5 * 60 * 1000);

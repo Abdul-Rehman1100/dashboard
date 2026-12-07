@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f8f9f7">
+  <meta name="theme-color" content="#090d16">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.worldbank.org https://countriesnow.space https://api.frankfurter.dev https://api.coingecko.com https://api.bigdatacloud.net https://open.er-api.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
   <title>Global economic pulse — Fieldnotes</title>
   <link rel="stylesheet" href="style.css">
@@ -11,155 +11,199 @@
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to dashboard</a>
-  <header class="topbar">
-    <a class="wordmark" href="#" aria-label="Fieldnotes home">
-      <span class="wordmark-mark" aria-hidden="true">F</span>
-      <span>FIELDNOTES<span class="wordmark-divider">/</span>ECONOMICS</span>
+
+  <header class="command-bar">
+    <a class="brand" href="#" aria-label="Fieldnotes economic pulse">
+      <span class="brand-mark" aria-hidden="true">F</span>
+      <span class="brand-copy"><strong>FIELDNOTES</strong><small>ECONOMIC PULSE</small></span>
     </a>
-    <div class="topbar-meta">
-      <span class="live-indicator"><i aria-hidden="true"></i><span id="status-text" aria-live="polite">Connecting to data sources</span></span>
-      <span class="updated-label" id="updated-at">Updated --</span>
-      <button class="icon-button" id="refresh-button" type="button" aria-label="Refresh dashboard" title="Refresh dashboard">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 9.2A6.6 6.6 0 0 0 4.7 6.5L3.2 8M3.2 8V4.8M3.2 8h3.2M3.5 10.8a6.6 6.6 0 0 0 11.8 2.7l1.5-1.5m0 0v3.2m0-3.2h-3.2"/></svg>
+
+    <div class="command-controls">
+      <div class="command-search">
+        <label class="sr-only" for="country-search">Search country</label>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.7" cy="8.7" r="5.6"/><path d="m13 13 4 4"/></svg>
+        <input id="country-search" list="country-options" value="Japan" autocomplete="off" placeholder="Search country">
+        <datalist id="country-options"></datalist>
+      </div>
+      <label class="sr-only" for="region-filter">Filter by World Bank region</label>
+      <select id="region-filter" class="command-select" aria-label="Filter by World Bank region">
+        <option value="all">All regions</option>
+      </select>
+      <button id="refresh-button" class="button button-quiet" type="button" aria-label="Refresh dashboard">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 9.2A6.6 6.6 0 0 0 4.7 6.5L3.2 8M3.2 8V4.8M3.2 8h3.2M3.5 10.8a6.6 6.6 0 0 0 11.8 2.7l1.5-1.5m0 0v3.2m0-3.2h-3.2"/></svg><span>Refresh</span>
       </button>
+      <button id="export-button" class="button button-quiet" type="button" title="Export current dashboard data as CSV">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0 3.2-3.2M10 12 6.8 8.8M4 13v3h12v-3"/></svg><span>Export</span>
+      </button>
+      <button id="theme-toggle" class="button button-quiet theme-button" type="button" aria-label="Switch to light mode">
+        <svg class="theme-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.3"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2"/></svg>
+      </button>
+    </div>
+
+    <div class="command-status">
+      <span class="live-pill" id="live-status"><i aria-hidden="true"></i><span id="status-text" aria-live="polite">Connecting</span></span>
+      <span class="sync-time" id="updated-at">SYNC --</span>
     </div>
   </header>
 
-  <main id="main-content" class="page-shell">
-    <section class="intro">
+  <main id="main-content" class="workspace">
+    <section class="page-heading">
       <div>
-        <p class="eyebrow">GLOBAL ECONOMIC PULSE <span class="eyebrow-rule"></span> FIELD REPORT 01</p>
-        <h1>Capital moves.<br><em>Context matters.</em></h1>
-        <p class="intro-copy">A clear-eyed view of currency, purchasing power and digital assets — grounded in public economic data.</p>
+        <p class="eyebrow"><span class="eyebrow-marker"></span> GLOBAL ECONOMIC PULSE <span class="heading-slash">/</span> FIELD REPORT 01</p>
+        <h1>Capital moves.<br><span>Context matters.</span></h1>
       </div>
-      <div class="country-controls">
-        <label for="region-filter">World Bank region</label>
-        <select id="region-filter" aria-label="Filter countries by World Bank region">
-          <option value="all">All regions</option>
-        </select>
-        <label for="country-search">Country</label>
-        <input id="country-search" list="country-options" value="Japan" autocomplete="off" placeholder="Search countries">
-        <datalist id="country-options"></datalist>
-      </div>
-    </section>
-
-    <section class="context-bar" aria-label="Selected country context">
-      <div class="context-place">
+      <div class="country-context">
         <span class="country-code" id="country-code">JP</span>
-        <div><p class="context-name" id="country-name">Japan</p><p class="context-region" id="country-region">East Asia &amp; Pacific · Loading profile…</p></div>
+        <div><strong id="country-name">Japan</strong><span id="country-region">East Asia &amp; Pacific · Loading profile…</span></div>
+        <span class="context-divider"></span>
+        <div class="context-item"><small>CAPITAL</small><strong id="capital">—</strong></div>
+        <div class="context-item"><small>CURRENCY</small><strong id="currency-label">—</strong></div>
+        <div class="context-item"><small>POPULATION</small><strong id="population">—</strong></div>
       </div>
-      <div class="context-detail"><span>CAPITAL</span><strong id="capital">—</strong></div>
-      <div class="context-detail"><span>LOCAL CURRENCY</span><strong id="currency-label">—</strong></div>
-      <div class="context-detail"><span>POPULATION</span><strong id="population">—</strong></div>
-      <div class="context-detail context-coordinate"><span>WB REFERENCE POINT</span><strong id="coordinates">—</strong></div>
     </section>
 
-    <section class="metrics-grid" aria-label="Economic overview">
-      <article class="metric-panel">
-        <div class="panel-top"><span class="eyebrow">01 / PURCHASING POWER</span><span class="source-tag" id="fx-source">EXCHANGE RATE</span></div>
-        <p class="metric-label">1 USD in local currency</p>
-        <p class="metric-value number" id="fx-value" aria-live="polite">—</p>
-        <p class="metric-foot" id="fx-foot">Loading reference rate…</p>
+    <section class="kpi-grid" aria-label="Economic key performance indicators">
+      <article class="panel kpi-card kpi-fx">
+        <div class="panel-label"><span>FX REFERENCE</span><span class="source-tag" id="fx-source">EXCHANGERATE-API</span></div>
+        <p class="kpi-name">1 USD in local currency</p>
+        <p class="kpi-value number is-loading" id="fx-value" aria-live="polite">—</p>
+        <div class="kpi-bottom"><span class="delta-chip" id="fx-delta">Awaiting trend</span><span class="kpi-foot" id="fx-foot">Daily reference · loading</span></div>
+        <div class="sparkline" id="fx-sparkline" aria-hidden="true"></div>
       </article>
-      <article class="metric-panel">
-        <div class="panel-top"><span class="eyebrow">02 / COST OF LIVING</span><span class="source-tag">WORLD BANK</span></div>
-        <p class="metric-label">Annual consumer inflation</p>
-        <p class="metric-value number" id="inflation-value">—</p>
-        <p class="metric-foot" id="inflation-foot">Latest reported year</p>
+      <article class="panel kpi-card kpi-inflation">
+        <div class="panel-label"><span>PRICE PRESSURE</span><span class="source-tag">WORLD BANK</span></div>
+        <p class="kpi-name">Annual consumer inflation</p>
+        <p class="kpi-value number is-loading" id="inflation-value">—</p>
+        <div class="kpi-bottom"><span class="delta-chip" id="inflation-delta">Annual series</span><span class="kpi-foot" id="inflation-foot">Latest reported year</span></div>
+        <div class="sparkline" id="inflation-sparkline" aria-hidden="true"></div>
       </article>
-      <article class="metric-panel">
-        <div class="panel-top"><span class="eyebrow">03 / INCOME BASELINE</span><span class="source-tag">WORLD BANK</span></div>
-        <p class="metric-label">GDP per capita</p>
-        <p class="metric-value number" id="gdp-value">—</p>
-        <p class="metric-foot" id="gdp-foot">Current US dollars · latest reported</p>
+      <article class="panel kpi-card kpi-gdp">
+        <div class="panel-label"><span>INCOME BASELINE</span><span class="source-tag">WORLD BANK</span></div>
+        <p class="kpi-name">GDP per capita</p>
+        <p class="kpi-value number is-loading" id="gdp-value">—</p>
+        <div class="kpi-bottom"><span class="delta-chip" id="gdp-delta">Annual series</span><span class="kpi-foot" id="gdp-foot">Current US dollars</span></div>
+        <div class="sparkline" id="gdp-sparkline" aria-hidden="true"></div>
       </article>
-      <article class="metric-panel metric-market">
-        <div class="panel-top"><span class="eyebrow">04 / DIGITAL ASSETS</span><span class="source-tag">COINGECKO</span></div>
-        <p class="metric-label">Bitcoin · local equivalent</p>
-        <p class="metric-value number" id="bitcoin-value">—</p>
-        <p class="metric-foot" id="bitcoin-foot">Market price translated at reference rate</p>
+      <article class="panel kpi-card kpi-bitcoin">
+        <div class="panel-label"><span>DIGITAL ASSET</span><span class="source-tag">COINGECKO</span></div>
+        <p class="kpi-name">Bitcoin · local equivalent</p>
+        <p class="kpi-value number is-loading" id="bitcoin-value">—</p>
+        <div class="kpi-bottom"><span class="delta-chip" id="bitcoin-delta">24H change</span><span class="kpi-foot" id="bitcoin-foot">Converted at daily reference</span></div>
+        <div class="sparkline" id="bitcoin-sparkline" aria-hidden="true"></div>
       </article>
     </section>
 
-    <section class="dashboard-grid">
+    <section class="visual-stage" aria-label="Primary currency visualization and geography">
       <article class="panel chart-panel">
-        <div class="panel-heading">
-          <div><p class="eyebrow">05 / CURRENCY SIGNAL</p><h2>Dollar against <span id="chart-currency">JPY</span></h2></div>
-          <span class="range-note">30 DAY VIEW <span aria-hidden="true">↗</span></span>
+        <header class="section-head chart-head">
+          <div>
+            <p class="eyebrow">01 / CURRENCY SIGNAL</p>
+            <h2 id="currency-chart-title">Dollar against JPY</h2>
+          </div>
+          <div class="chart-controls">
+            <label class="compare-toggle"><input id="compare-mode" type="checkbox"><span class="toggle-track"></span><span>Compare mode</span></label>
+            <label class="sr-only" for="compare-country">Compare with country</label>
+            <select id="compare-country" class="small-select" disabled>
+              <option value="">Select comparison</option>
+            </select>
+            <label class="sr-only" for="range-select">Chart time range</label>
+            <select id="range-select" class="small-select" aria-label="Chart time range">
+              <option value="7">7D</option><option value="30" selected>30D</option><option value="90">90D</option>
+            </select>
+          </div>
+        </header>
+        <div class="chart-readout">
+          <strong class="number" id="chart-current">—</strong>
+          <span class="chart-change" id="chart-change">Loading daily reference series…</span>
+          <span class="chart-units" id="chart-unit-label">USD / JPY</span>
         </div>
-        <div class="chart-summary"><strong class="number" id="chart-current">—</strong><span id="chart-change">Loading daily reference series…</span></div>
-        <div class="chart-container" id="fx-chart" role="img" aria-label="30 day currency exchange trend">
-          <div class="chart-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="chart-legend" id="chart-legend"></div>
+        <div class="chart-container" id="fx-chart" aria-label="Interactive exchange rate trend">
+          <div class="chart-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         </div>
-        <div class="chart-axis"><span id="chart-start">30 DAYS AGO</span><span>DAILY ECB REFERENCE</span><span id="chart-end">LATEST</span></div>
-        <p class="panel-note" id="chart-note">Frankfurter provides daily reference rates; weekends and market holidays are omitted.</p>
-      </article>
-
-      <article class="panel market-panel">
-        <div class="panel-heading">
-          <div><p class="eyebrow">06 / MARKET BOARD</p><h2>Crypto, in context</h2></div>
-          <span class="market-mark" aria-hidden="true">↗</span>
-        </div>
-        <p class="panel-note market-intro">Global spot prices translated into <span id="market-currency">JPY</span>. The local equivalent is indicative, not a local exchange quote.</p>
-        <div class="asset-list" id="asset-list" aria-live="polite">
-          <div class="asset-row skeleton-row"><span></span><i></i></div>
-          <div class="asset-row skeleton-row"><span></span><i></i></div>
-          <div class="asset-row skeleton-row"><span></span><i></i></div>
-        </div>
-        <div class="market-footer"><span>DATA FROM COINGECKO</span><span id="market-updated">—</span></div>
+        <div class="chart-axis"><span id="chart-start">—</span><span>DAILY ECB REFERENCE OBSERVATIONS</span><span id="chart-end">—</span></div>
+        <p class="chart-note" id="chart-note">Weekends and market holidays are omitted. Comparison mode indexes both series to 100.</p>
       </article>
 
       <article class="panel geography-panel">
-        <div class="panel-heading">
-          <div><p class="eyebrow">07 / GEOGRAPHY &amp; SCALE</p><h2>Place, not just numbers</h2></div>
-          <span class="source-tag">WORLD BANK · BIGDATACLOUD</span>
-        </div>
-        <div class="geo-content">
+        <header class="section-head">
+          <div><p class="eyebrow">02 / GEOGRAPHY &amp; SCALE</p><h2>Economic coordinates</h2></div>
+          <span class="panel-index">WB / GEO</span>
+        </header>
+        <div class="geo-layout">
           <div class="globe-stage">
             <div class="globe" aria-hidden="true">
               <span class="globe-lat globe-lat-one"></span><span class="globe-lat globe-lat-two"></span>
               <span class="globe-long globe-long-one"></span><span class="globe-long globe-long-two"></span>
               <span class="globe-point" id="globe-point"></span>
             </div>
-            <span class="globe-caption" id="globe-caption">GLOBAL POSITION</span>
+            <span class="globe-coordinate" id="globe-caption">GLOBAL POSITION</span>
           </div>
-          <div class="geo-stats">
-            <div class="geo-stat"><span>WORLD BANK REGION</span><strong id="geo-region">—</strong></div>
-            <div class="geo-stat"><span>INCOME CLASSIFICATION</span><strong id="income-level">—</strong></div>
-            <div class="geo-stat"><span>LAND AREA</span><strong id="land-area">—</strong></div>
-            <p class="panel-note">Coordinates use a World Bank country reference point, reverse-geocoded for nearby locality. The globe is illustrative, not a live map.</p>
+          <div class="geo-data">
+            <div><small>WORLD BANK REGION</small><strong id="geo-region">—</strong></div>
+            <div><small>INCOME CLASSIFICATION</small><strong id="income-level">—</strong></div>
+            <div><small>LAND AREA</small><strong id="land-area">—</strong></div>
+            <div><small>REFERENCE POINT</small><strong id="coordinates">—</strong></div>
           </div>
         </div>
-      </article>
-
-      <article class="panel fx-panel">
-        <div class="panel-heading">
-          <div><p class="eyebrow">08 / EXCHANGE DESK</p><h2>One dollar, in brief</h2></div>
-          <span class="source-tag">REFERENCE RATE</span>
-        </div>
-        <div class="rate-feature">
-          <span>USD</span><span class="rate-arrow" aria-hidden="true">→</span>
-          <strong id="rate-to-code">JPY</strong><b class="number" id="rate-to-value">—</b>
-        </div>
-        <div class="rate-list" id="rate-list" aria-live="polite">
-          <div class="rate-skeleton"></div><div class="rate-skeleton"></div><div class="rate-skeleton"></div>
-        </div>
-        <p class="panel-note" id="rate-note">Reference rates are updated periodically and are not intended for transaction execution.</p>
+        <p class="micro-note" id="geo-locality">Coordinates are country reference points, reverse-geocoded for nearby locality.</p>
       </article>
     </section>
 
-    <section class="source-strip" aria-label="Data source and timing notes">
-      <div><span class="source-dot"></span><strong>Public data, independent signals.</strong><span>Economic observations can lag; market and FX figures use each provider’s published update schedule.</span></div>
-      <button type="button" class="text-button" id="source-details-button" aria-expanded="false" aria-controls="source-details">About the data <span aria-hidden="true">+</span></button>
-      <div class="source-details" id="source-details" hidden>
-        <p><strong>World Bank:</strong> country profiles, GDP per capita and consumer-price inflation. Annual observations are the latest reported, not real-time estimates.</p>
-        <p><strong>ExchangeRate-API Open Access:</strong> daily USD-based reference rates. <strong>Frankfurter:</strong> historical European Central Bank reference rates for the chart where supported.</p>
-        <p><strong>CoinGecko:</strong> global crypto market prices. <strong>CountriesNow:</strong> country and currency directory. <strong>BigDataCloud:</strong> reverse-geocoded capital coordinates.</p>
-        <p>Data is cached in this browser to reduce repeat requests. Sources are public services with their own availability and fair-use limits; “free” does not mean unlimited.</p>
+    <section class="signal-grid" aria-label="Market signals and automated insights">
+      <article class="panel market-panel">
+        <header class="section-head">
+          <div><p class="eyebrow">03 / MARKET BOARD</p><h2>Crypto, in context</h2></div>
+          <span class="market-currency" id="market-currency">JPY</span>
+        </header>
+        <p class="panel-intro">Global spot translated into local currency. Indicative, not a local exchange quote.</p>
+        <div class="asset-list" id="asset-list" aria-live="polite">
+          <div class="asset-row skeleton-row"><span></span><i></i></div><div class="asset-row skeleton-row"><span></span><i></i></div><div class="asset-row skeleton-row"><span></span><i></i></div>
+        </div>
+        <div class="panel-foot"><span>COINGECKO · GLOBAL SPOT</span><span id="market-updated">—</span></div>
+      </article>
+
+      <article class="panel insight-panel">
+        <header class="section-head">
+          <div><p class="eyebrow">04 / AUTOMATED INSIGHT</p><h2>Signals in context</h2></div>
+          <span class="insight-mark" id="insight-mark" aria-hidden="true">✳</span>
+        </header>
+        <div class="insight-body" id="insight-body">
+          <span class="insight-status" id="insight-status">ANALYZING SIGNALS</span>
+          <p id="insight-copy">Cross-checking inflation, FX reference rates and digital asset movement.</p>
+        </div>
+        <p class="micro-note">Correlation is descriptive, not causal. Observations come from different sources and reporting windows.</p>
+      </article>
+
+      <article class="panel feed-panel">
+        <header class="section-head">
+          <div><p class="eyebrow">05 / SIGNAL FEED</p><h2>Market pulse</h2></div>
+          <button id="ticker-toggle" class="text-button" type="button" aria-pressed="false">Pause</button>
+        </header>
+        <div class="feed-viewport">
+          <ol class="event-feed is-running" id="event-feed" aria-live="polite">
+            <li class="feed-skeleton"></li><li class="feed-skeleton"></li><li class="feed-skeleton"></li>
+          </ol>
+        </div>
+        <p class="panel-foot"><span>COUNTRY: <b id="feed-country">JAPAN</b></span><span id="feed-updated">WAITING FOR DATA</span></p>
+      </article>
+    </section>
+
+    <details class="health-drawer" id="health-drawer">
+      <summary>
+        <span class="health-summary"><i class="health-dot" id="health-dot"></i><strong>API HEALTH</strong><span id="health-count">Checking endpoints…</span></span>
+        <span class="health-hint">Latency · HTTP status · cache state <b aria-hidden="true">⌄</b></span>
+      </summary>
+      <div class="health-content">
+        <div class="health-heading"><span>CONNECTED PUBLIC SOURCES</span><span>FAIR-USE AWARE · CLIENT-SIDE CACHE</span></div>
+        <div class="health-list" id="health-list"></div>
       </div>
-    </section>
+    </details>
 
-    <footer class="page-footer"><span>FIELDNOTES / ECONOMICS</span><span>AN EXPLORATORY VIEW · NOT FINANCIAL ADVICE</span></footer>
+    <footer class="page-footer">
+      <span>FIELDNOTES / ECONOMICS</span>
+      <span>PUBLIC DATA · NOT FINANCIAL ADVICE · DAILY FX / ANNUAL MACRO</span>
+    </footer>
   </main>
 </body>
 </html>
