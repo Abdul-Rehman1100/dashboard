@@ -56,6 +56,7 @@ const apiHealth = new Map(SERVICES.map((service) => [service.key, {
 
 const state = {
   countries: [],
+  rankingCountries: [],
   selected: null,
   globeFeatures: [],
   globeCenterLon: 0,
@@ -67,6 +68,7 @@ const state = {
   rangeDays: 30,
   controller: null,
   requestId: 0,
+  rankingRequestId: 0,
   directoryFallback: false,
   exchangeData: null,
   cryptoData: [],
@@ -715,6 +717,13 @@ async function fetchIndicator(country, indicator, signal, force) {
   };
 }
 
+async function fetchCountryRanking(indicator, force) {
+  const endYear = new Date().getUTCFullYear();
+  const startYear = endYear - 5;
+  const url = `https://api.worldbank.org/v2/country/all/indicator/${indicator}?format=json&date=${startYear}:${endYear}&per_page=20000`;
+  return fetchJson(url, `wb:ranking:${indicator}:${startYear}:${endYear}`, CACHE_TTL.indicator, null, force);
+}
+
 async function fetchProfile(country, signal, force) {
   if (!Number.isFinite(country.lat) || !Number.isFinite(country.lon)) throw new Error('Country reference coordinates unavailable.');
   const query = `latitude=${encodeURIComponent(country.lat)}&longitude=${encodeURIComponent(country.lon)}&localityLanguage=en`;
@@ -1052,6 +1061,74 @@ function renderTrendCards(country, inflation, gdp, coins) {
     addChartLegend(item.label, definitions.find((definition) => definition.label === item.label)?.legend || 'accent')
   )));
   dom['asset-trend-note'].textContent = 'Global USD prices, each series indexed to 100 at the start of the seven-day window.';
+}
+
+function renderCountryRanking(container, rows, countries, formatValue, indicator) {
+  const countriesByCode = new Map(countries.map((country) => [country.iso3, country]));
+  const latestByCountry = new Map();
+  for (const row of parseWorldBank(rows)) {
+    const country = countriesByCode.get(row.countryiso3code);
+    if (!country || typeof row.value !== 'number' || !Number.isFinite(row.value)) continue;
+    const current = latestByCountry.get(country.iso3);
+    if (!current || Number(row.date) > Number(current.date)) {
+      latestByCountry.set(country.iso3, { country, date: row.date, value: row.value });
+    }
+  }
+  const ranked = [...latestByCountry.values()]
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 10);
+  if (!ranked.length) {
+    renderRankingMessage(container, 'No recent country observations are available.');
+    return;
+  }
+
+  const entries = ranked.map((item, index) => {
+    const row = el('li', 'ranking-row');
+    row.append(el('span', 'ranking-position', String(index + 1).padStart(2, '0')));
+    const country = el('span', 'ranking-country');
+    country.append(el('strong', '', item.country.name), el('small', 'ranking-year', item.date));
+    const value = el('span', `ranking-value${indicator === 'growth' ? (item.value < 0 ? ' negative' : ' positive') : ''}`, formatValue(item.value));
+    row.append(country, value);
+    return row;
+  });
+  container.replaceChildren(...entries);
+}
+
+function renderRankingMessage(container, message, retry = false) {
+  const row = el('li', 'ranking-empty', message);
+  if (retry) {
+    const button = el('button', 'text-button', 'Retry');
+    button.type = 'button';
+    button.addEventListener('click', () => loadCountryRankings(true));
+    row.append(button);
+  }
+  container.replaceChildren(row);
+}
+
+async function loadCountryRankings(force = false) {
+  if (!state.rankingCountries.length) {
+    for (const id of ['inflation-ranking', 'gdp-ranking', 'growth-ranking']) {
+      renderRankingMessage(document.getElementById(id), 'Country directory unavailable; rankings cannot be filtered.');
+    }
+    return;
+  }
+  const requestId = ++state.rankingRequestId;
+  const definitions = [
+    { key: 'inflation', indicator: 'FP.CPI.TOTL.ZG', element: document.getElementById('inflation-ranking'), format: (value) => `${formatNumber(value, { maximumFractionDigits: 2 })}%` },
+    { key: 'gdp', indicator: 'NY.GDP.MKTP.CD', element: document.getElementById('gdp-ranking'), format: (value) => formatMoney(value, 'USD', 2) },
+    { key: 'growth', indicator: 'NY.GDP.MKTP.KD.ZG', element: document.getElementById('growth-ranking'), format: (value) => `${value > 0 ? '+' : ''}${formatNumber(value, { maximumFractionDigits: 2 })}%` },
+  ];
+  const results = await Promise.allSettled(definitions.map((item) => fetchCountryRanking(item.indicator, force)));
+  if (requestId !== state.rankingRequestId) return;
+  results.forEach((result, index) => {
+    const definition = definitions[index];
+    if (result.status === 'fulfilled') {
+      renderCountryRanking(definition.element, result.value, state.rankingCountries, definition.format, definition.key);
+    } else {
+      console.error(`Country ${definition.key} rankings could not be loaded.`, result.reason);
+      renderRankingMessage(definition.element, 'Ranking data unavailable. Try again.', true);
+    }
+  });
 }
 
 function renderMarketFallbackChart(country) {
@@ -1439,7 +1516,11 @@ async function bootDashboard(force = false) {
   const bankRows = bankResult.status === 'fulfilled' ? parseWorldBank(bankResult.value) : [];
   const discovered = makeCountryDirectory(directoryData, bankRows);
   state.directoryFallback = discovered.length === 0;
+  state.rankingCountries = bankRows
+    .filter((country) => country?.id && country.region?.id && country.region.id !== 'NA' && country.name)
+    .map((country) => ({ iso3: country.id, name: country.name }));
   state.countries = discovered.length ? discovered : FALLBACK_COUNTRIES.slice();
+  loadCountryRankings(force);
   dom['country-search'].disabled = false;
   dom['region-filter'].disabled = false;
   populateRegions();
@@ -1458,7 +1539,7 @@ async function bootDashboard(force = false) {
 }
 
 async function refreshDashboard(force = true) {
-  if (state.selected) await loadCountryData(state.selected, force);
+  if (state.selected) await Promise.all([loadCountryData(state.selected, force), loadCountryRankings(force)]);
   else await bootDashboard(force);
 }
 
