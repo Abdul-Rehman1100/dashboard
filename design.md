@@ -4,7 +4,7 @@ Vanilla HTML, CSS and JavaScript dashboard for exploring public macroeconomic, F
 
 ## Interface
 
-- Mission-control layout with a responsive Bento grid, a premium black-and-red dark theme and a warm, high-contrast light-mode toggle.
+- Mission-control layout with a responsive Bento grid, red-pink glass navigation, a dark gradient theme and a soft rose gradient in light mode.
 - Clearer dashboard typography pairs a refined system-serif display face with a readable sans-serif UI, with larger labels and more generous line spacing across desktop and mobile.
 - Four KPI cards use data-backed sparklines: ECB FX history, World Bank annual indicators and CoinGecko's 7-day market series.
 - Separate SVG trend cards show World Bank annual inflation, GDP per capita, and seven-day BTC/ETH/USDT performance indexed to 100.

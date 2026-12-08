@@ -1,6 +1,14 @@
 :root {
   color-scheme: dark;
   --bg: #0b090a;
+  --page-gradient:
+    radial-gradient(ellipse at 8% 0%, rgba(239, 68, 68, .12), transparent 40%),
+    radial-gradient(ellipse at 92% 18%, rgba(236, 72, 153, .1), transparent 38%),
+    linear-gradient(135deg, #0b090a 0%, #150c12 52%, #0c0a10 100%);
+  --topbar-glass: rgba(16, 9, 14, .72);
+  --topbar-wash: linear-gradient(105deg, rgba(239, 68, 68, .25), rgba(236, 72, 153, .2) 58%, rgba(244, 114, 182, .16));
+  --topbar-border: rgba(255, 166, 188, .24);
+  --topbar-shadow: 0 10px 30px rgba(0, 0, 0, .22);
   --surface: #141011;
   --surface-raised: #1d1718;
   --surface-soft: #100d0e;
@@ -37,6 +45,14 @@
 html[data-theme="light"] {
   color-scheme: light;
   --bg: #f7f4f2;
+  --page-gradient:
+    radial-gradient(ellipse at 7% 0%, rgba(244, 63, 94, .13), transparent 42%),
+    radial-gradient(ellipse at 93% 16%, rgba(219, 39, 119, .11), transparent 40%),
+    linear-gradient(135deg, #fff8fa 0%, #fbf1f5 52%, #fff8f3 100%);
+  --topbar-glass: rgba(255, 250, 252, .68);
+  --topbar-wash: linear-gradient(105deg, rgba(225, 29, 72, .24), rgba(219, 39, 119, .2) 58%, rgba(244, 114, 182, .22));
+  --topbar-border: rgba(180, 35, 42, .2);
+  --topbar-shadow: 0 10px 30px rgba(110, 30, 55, .12);
   --surface: #fff;
   --surface-raised: #fbf8f7;
   --surface-soft: #f1eae8;
@@ -69,7 +85,7 @@ html[data-theme="light"] {
 
 * { box-sizing: border-box; }
 html { min-width: 320px; background: var(--bg); scroll-behavior: smooth; }
-body { margin: 0; min-height: 100vh; color: var(--text); background: var(--bg); font: 15px/1.6 var(--sans); }
+body { margin: 0; min-height: 100vh; color: var(--text); background: var(--page-gradient); background-attachment: fixed; font: 15px/1.6 var(--sans); }
 button, input, select { font: inherit; color: inherit; }
 button, select { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -78,7 +94,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .skip-link { position: absolute; z-index: 20; top: -50px; left: 16px; padding: 10px 14px; color: var(--bg); background: var(--accent); }
 .skip-link:focus { top: 12px; }
 
-.command-bar { position: sticky; z-index: 10; top: 0; min-height: 72px; padding: 12px max(26px, calc((100vw - 1440px) / 2)); display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 30px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(18px); }
+.command-bar { position: sticky; z-index: 10; top: 0; min-height: 72px; padding: 12px max(26px, calc((100vw - 1440px) / 2)); display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 30px; border-bottom: 1px solid var(--topbar-border); background: var(--topbar-wash), var(--topbar-glass); box-shadow: var(--topbar-shadow); backdrop-filter: blur(20px) saturate(155%); -webkit-backdrop-filter: blur(20px) saturate(155%); }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
 .brand-mark { display: grid; width: 35px; height: 35px; place-items: center; border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent); background: var(--accent-soft); color: var(--accent); font: 600 18px var(--display); }
 .brand-copy { display: grid; gap: 1px; }
