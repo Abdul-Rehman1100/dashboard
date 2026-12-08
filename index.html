@@ -220,10 +220,49 @@
       </div>
     </section>
 
+    <section class="trend-section ranking-section" aria-labelledby="ranking-section-title">
+      <header class="trend-section-head">
+        <div><p class="eyebrow">04 / COUNTRY RANKINGS</p><h2 id="ranking-section-title">The global leaderboard.</h2></div>
+        <span class="trend-section-source">WORLD BANK · LATEST AVAILABLE BY COUNTRY</span>
+      </header>
+      <div class="trend-grid">
+        <article class="panel trend-card ranking-card">
+          <header class="section-head">
+            <div><p class="eyebrow">PRICE PRESSURE</p><h3>Highest inflation</h3></div>
+            <span class="source-tag">ANNUAL · WORLD BANK</span>
+          </header>
+          <ol class="ranking-list" id="inflation-ranking" aria-label="Top 10 countries by annual consumer inflation" aria-live="polite">
+            <li class="ranking-row skeleton-row"><span></span><i></i></li><li class="ranking-row skeleton-row"><span></span><i></i></li><li class="ranking-row skeleton-row"><span></span><i></i></li>
+          </ol>
+        </article>
+
+        <article class="panel trend-card ranking-card">
+          <header class="section-head">
+            <div><p class="eyebrow">ECONOMIC SCALE</p><h3>Largest economies</h3></div>
+            <span class="source-tag">CURRENT USD · WORLD BANK</span>
+          </header>
+          <ol class="ranking-list" id="gdp-ranking" aria-label="Top 10 countries by nominal GDP" aria-live="polite">
+            <li class="ranking-row skeleton-row"><span></span><i></i></li><li class="ranking-row skeleton-row"><span></span><i></i></li><li class="ranking-row skeleton-row"><span></span><i></i></li>
+          </ol>
+        </article>
+
+        <article class="panel trend-card ranking-card">
+          <header class="section-head">
+            <div><p class="eyebrow">ECONOMIC PERFORMANCE</p><h3>Fastest GDP growth</h3></div>
+            <span class="source-tag">REAL GDP · WORLD BANK</span>
+          </header>
+          <ol class="ranking-list" id="growth-ranking" aria-label="Top 10 countries by annual real GDP growth" aria-live="polite">
+            <li class="ranking-row skeleton-row"><span></span><i></i></li><li class="ranking-row skeleton-row"><span></span><i></i></li><li class="ranking-row skeleton-row"><span></span><i></i></li>
+          </ol>
+        </article>
+      </div>
+      <p class="trend-note ranking-note">Ranked by each country’s latest available annual observation from the past six years; reporting years may differ. Economic performance is measured by real GDP growth, not financial-market returns.</p>
+    </section>
+
     <section class="signal-grid" aria-label="Market signals and automated insights">
       <article class="panel market-panel">
         <header class="section-head">
-          <div><p class="eyebrow">04 / MARKET BOARD</p><h2>Crypto, in context</h2></div>
+          <div><p class="eyebrow">05 / MARKET BOARD</p><h2>Crypto, in context</h2></div>
           <span class="market-currency" id="market-currency">JPY</span>
         </header>
         <p class="panel-intro">Global spot translated into local currency. Indicative, not a local exchange quote.</p>
@@ -235,7 +274,7 @@
 
       <article class="panel insight-panel">
         <header class="section-head">
-          <div><p class="eyebrow">05 / AUTOMATED INSIGHT</p><h2>Signals in context</h2></div>
+          <div><p class="eyebrow">06 / AUTOMATED INSIGHT</p><h2>Signals in context</h2></div>
           <span class="insight-mark" id="insight-mark" aria-hidden="true">✳</span>
         </header>
         <div class="insight-body" id="insight-body">
@@ -247,7 +286,7 @@
 
       <article class="panel feed-panel">
         <header class="section-head">
-          <div><p class="eyebrow">06 / SIGNAL FEED</p><h2>Market pulse</h2></div>
+          <div><p class="eyebrow">07 / SIGNAL FEED</p><h2>Market pulse</h2></div>
           <button id="ticker-toggle" class="text-button" type="button" aria-pressed="false">Pause</button>
         </header>
         <div class="feed-viewport">
